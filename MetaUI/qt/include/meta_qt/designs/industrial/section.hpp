@@ -59,8 +59,9 @@ private:
 
 /** @brief Collapsible section that glides open and shut.
  *
- * The header is restyled through a stylesheet on the inherited QToolButton, so
- * this class only has to own the animation.
+ * The inherited header button is replaced by a SectionHeader, which paints
+ * itself and eases its own states; this class owns the body's animation and
+ * tells the header where it is heading.
  *
  * The collapse is animated by moving a ClipBox's reveal, never by constraining
  * the body. Every earlier attempt here tried to squeeze the body itself and

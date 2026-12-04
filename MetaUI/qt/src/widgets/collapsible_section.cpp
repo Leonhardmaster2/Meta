@@ -16,7 +16,7 @@ CollapsibleSection::CollapsibleSection(const QString &title, QWidget *parent)
   layout->setSpacing(1);
 
   toggle_button = new QToolButton(this);
-  toggle_button->setText(title);
+  toggle_button->setText(QString(title).replace("&", "&&")); // not a mnemonic
   toggle_button->setCheckable(true);
   toggle_button->setChecked(true);
   toggle_button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
