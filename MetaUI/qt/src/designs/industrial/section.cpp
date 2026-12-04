@@ -14,6 +14,7 @@
 #include <QVariantAnimation>
 
 #include "meta/logger.hpp"
+#include "meta_qt/ui/glide.hpp"
 
 namespace meta::qt::industrial
 {
@@ -390,6 +391,8 @@ void Section::set_expanded(bool new_state)
     animation_->setEndValue(new_state ? full : 0);
     animation_->setCurrentTime(0);
   }
+  if (theme_)
+    animation_->setDuration(Glide::duration(theme_->metrics.section_ms));
   animation_->start();
 
   update();

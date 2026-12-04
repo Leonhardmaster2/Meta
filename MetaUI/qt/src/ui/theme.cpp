@@ -3,6 +3,8 @@
    this software. */
 #include "meta_qt/ui/theme.hpp"
 
+#include <algorithm>
+
 #include <QApplication>
 #include <QFontDatabase>
 
@@ -94,15 +96,24 @@ QFont row_label_font()
 
 // --- Theme
 
+QColor blend(const QColor &a, const QColor &b, qreal t)
+{
+  t = std::clamp(t, 0.0, 1.0);
+  return QColor::fromRgbF(float(a.redF() + (b.redF() - a.redF()) * t),
+                          float(a.greenF() + (b.greenF() - a.greenF()) * t),
+                          float(a.blueF() + (b.blueF() - a.blueF()) * t),
+                          float(a.alphaF() + (b.alphaF() - a.alphaF()) * t));
+}
+
 namespace
 {
 
-/// Linear blend in RGB. `t` = 0 keeps `a`, `t` = 1 gives `b`.
+/// Linear blend in RGB, opaque. `t` = 0 keeps `a`, `t` = 1 gives `b`.
 QColor mix(const QColor &a, const QColor &b, qreal t)
 {
-  return QColor::fromRgbF(a.redF() * (1.0 - t) + b.redF() * t,
-                          a.greenF() * (1.0 - t) + b.greenF() * t,
-                          a.blueF() * (1.0 - t) + b.blueF() * t);
+  QColor c = blend(a, b, t);
+  c.setAlphaF(1.0f);
+  return c;
 }
 
 /// Push a surface down (recessed). Same direction on light and dark schemes.
@@ -133,8 +144,8 @@ Theme Theme::from_palette(const QPalette &palette, const std::string &name)
   t.page = window;
   t.bar = is_dark ? sink(window, 0.06) : lift(window, 0.06);
 
-  // A clear step off the page. On dark themes we lift the card above the background;
-  // on light themes we sink it (or lift towards pure white).
+  // A clear step off the page. On dark themes we lift the card above the
+  // background; on light themes we sink it (or lift towards pure white).
   t.section_surface = is_dark ? lift(window, 0.15) : sink(window, 0.06);
 
   // The header shares the card surface so a section reads as one block rather
@@ -158,6 +169,7 @@ Theme Theme::from_palette(const QPalette &palette, const std::string &name)
   t.rail_well_border = is_dark ? sink(window, 0.50) : lift(window, 0.40);
   t.field_border = mid;
   t.field_border_hover = is_dark ? lift(mid, 0.15) : sink(mid, 0.15);
+  t.slider_field_border = is_dark ? sink(base, 0.16) : sink(base, 0.10);
 
   // --- ink. Dimming blends towards the window, so it reads as "less
   // prominent" whichever side of the light/dark line the scheme sits on.
@@ -213,6 +225,13 @@ QColor Theme::rail_fill(const std::string &category, bool locked) const
   QColor c = group_accent(category);
   c.setAlphaF(locked ? locked_rail_fill_alpha : rail_fill_alpha);
   return c;
+}
+
+QColor Theme::level_tint_color(const std::string &category) const
+{
+  // Opaque, so a label crossing it is drawn on a solid color. A panel is
+  // mostly sliders: at full strength twenty fills shout.
+  return mix(field, group_accent(category), level_tint);
 }
 
 QColor Theme::switch_track_on() const

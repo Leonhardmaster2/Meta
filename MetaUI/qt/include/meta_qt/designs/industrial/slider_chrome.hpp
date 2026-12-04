@@ -15,18 +15,21 @@ class QPainter;
 namespace meta::qt::industrial
 {
 
-/** @brief Geometry of one label / rail / value-field row.
+/** @brief Geometry of one slider row.
  *
- * Shared so the float and int sliders cannot drift apart. Every measurement
- * keys off the row's own width, never the window's.
+ * The rail is the whole row, a rounded field with the label at its left end
+ * and the value at its right end, both over the fill. Shared so the float and
+ * int sliders cannot drift apart. Every measurement keys off the row's own
+ * width, never the window's.
  */
 struct SliderGeometry
 {
-  QRect label; ///< label column, left
-  QRect rail;  ///< recessed well the fill and thumb sit in
-  QRect fill;  ///< accent portion of the rail, left of the thumb
-  QRect thumb; ///< machined handle
-  QRect field; ///< value readout, right
+  QRect label;      ///< room for the label, up to the right end of the value
+  QRect rail;       ///< the field the fill and level mark sit in
+  QRect fill;       ///< tinted part of the rail, left of the mark
+  QRect thumb;      ///< the level mark, at its resting width
+  QRect field;      ///< value readout, inside the rail at its right end
+  qreal fill_w = 0; ///< fill width to the sub-pixel, so a glide never steps
 
   static SliderGeometry compute(const Theme &theme,
                                 int          width,
@@ -52,11 +55,17 @@ struct SliderVisual
    */
   bool unbounded = false;
 
-  /// Drag in progress. Only read when `unbounded`, to mark the rest position.
+  /// Drag in progress.
   bool dragging = false;
+
+  /// How far the pointer's arrival has eased in, 0..1. See SliderHighlight.
+  qreal hover = 0.0;
+
+  /// How far a drag has eased in, 0..1.
+  qreal drag = 0.0;
 };
 
-/** @brief Paint label, rail well, accent fill and thumb.
+/** @brief Paint the field, the fill, the level mark and the label.
  *
  * The value field is a real QLineEdit owned by the control, so it is not
  * painted here, only measured.
@@ -70,7 +79,16 @@ void paint_slider_row(QPainter             &painter,
                       const SliderVisual   &visual,
                       int                   height);
 
-/// Stylesheet for the value field, following the theme and row state.
+/** @brief Width the label may take without running into the value.
+ *
+ * The value is right-aligned in its field and usually short, so the label
+ * may run on under the empty part of the field, up to a gap before the text.
+ */
+int label_room(const Theme          &theme,
+               const SliderGeometry &geometry,
+               const QFont          &value_font,
+               const QString        &value_text);
+
 /** @brief True when a rail can meaningfully represent the range [lo, hi].
  *
  * A bound of FLT_MAX or INT_MAX does not mean "a very wide slider", it means
@@ -103,10 +121,21 @@ template <typename T> bool has_usable_range(T lo, T hi)
          hi < std::numeric_limits<T>::max();
 }
 
+/// Stylesheet for a value field, following the theme and row state.
 QString field_stylesheet(const Theme &theme,
                          bool         editing,
                          bool         modified,
                          bool         locked);
+
+/** @brief Stylesheet for a slider's value field.
+ *
+ * At rest the value is only a number inside the rail, with no box of its own.
+ * Being typed in it becomes a field, with the accent around it.
+ */
+QString slider_value_stylesheet(const Theme &theme,
+                                bool         editing,
+                                bool         modified,
+                                bool         locked);
 
 /**
  * The value field's font, a pixel smaller at a time until @p text fits in

@@ -40,6 +40,9 @@ QFont ui_font(int pixel_size, bool bold = false, qreal letter_spacing = 0.0);
  */
 QFont row_label_font();
 
+/// Blend `a` towards `b` by `t`, alpha included. `t` is clamped to 0..1.
+QColor blend(const QColor &a, const QColor &b, qreal t);
+
 /** @brief Geometry and timing constants for a design.
  *
  * Separate from the palette because a colourway swap changes colours only,
@@ -60,12 +63,29 @@ struct Metrics
   int value_field_width = 90;
   int value_field_width_narrow = 80;
   int value_field_height = 24;
+  int value_field_padding = 4; ///< between the value and the field's right edge
 
   // --- rail and thumb
   int rail_height = 6;
   int rail_radius = 3;
   int thumb_width = 10;
   int thumb_height = 18;
+
+  // --- slider rows. The rail is the whole row: a rounded field as tall as a
+  // control, with the label and the value inside it. The level is a faint tint
+  // up to the value and a short mark where it ends. rail_height and the thumb
+  // above are the range bar's.
+  int   slider_height = 28;
+  int   slider_radius = 8;
+  int   slider_label_inset = 12; ///< label from the left end of the field
+  int   slider_value_inset = 5;  ///< value field from the right end
+  int   slider_value_height = 22;
+  int   slider_value_radius = 6; ///< corners of the value field while typing
+  qreal level_mark_width = 2.0;
+  qreal level_mark_width_drag = 3.0;
+  qreal level_mark_inset = 6.0; ///< mark from the top and bottom of the field
+  qreal level_mark_inset_drag = 4.5;
+  qreal level_mark_margin = 3.0; ///< keeps the mark off the ends and the label
 
   // --- switch rows
   int check_row_height = 28;
@@ -90,6 +110,13 @@ struct Metrics
   int glide_ms = 260;   ///< value glide; nothing snaps
   int switch_ms = 150;  ///< switch knob slide
   int section_ms = 200; ///< disclosure rotation
+
+  // --- slider highlight, in and out. Glide::set_enabled(false) turns these,
+  // like every duration above, into a jump.
+  int slider_hover_in_ms = 130;
+  int slider_hover_out_ms = 210;
+  int slider_drag_in_ms = 80;
+  int slider_drag_out_ms = 170;
 };
 
 /** @brief A complete colourway plus geometry.
@@ -153,6 +180,7 @@ struct Theme
   QColor rail_well_border{"#161616"};
   QColor field_border{"#4a4a4a"};
   QColor field_border_hover{"#5a5a5a"};
+  QColor slider_field_border{"#1a1a1a"}; ///< around a slider row's field
 
   // --- ink. Only text encodes state; see state_ink().
   //
@@ -203,6 +231,19 @@ struct Theme
   qreal locked_thumb_alpha = 0.4;
   qreal switch_track_on_darker = 1.7;
 
+  // --- slider rows. Mixes are 0..1 of the way to the second color.
+  qreal level_tint = 0.15;       ///< accent in the field up to the value
+  qreal level_tint_hover = 0.05; ///< more accent under the pointer
+  qreal level_tint_drag = 0.08;  ///< and while dragged
+  qreal level_mark_alpha = 0.55;
+  qreal level_mark_alpha_label = 0.16; ///< at rest, where it crosses the label
+  qreal level_mark_alpha_hover = 0.9;
+  qreal locked_level_mark_alpha = 0.25;
+  qreal locked_slider_alpha = 0.55; ///< opacity of a locked row, label aside
+  qreal slider_field_hover = 0.25;  ///< field towards field_hover
+  qreal slider_border_hover = 0.55; ///< border towards field_border_hover
+  qreal slider_border_drag = 0.35;  ///< border towards the accent
+
   Metrics metrics;
 
   // --- derived colours
@@ -212,6 +253,9 @@ struct Theme
 
   /// Rail fill: always the group accent, never a state colour.
   QColor rail_fill(const std::string &category, bool locked = false) const;
+
+  /// A slider row's field up to its value: the group accent, thinned.
+  QColor level_tint_color(const std::string &category) const;
 
   /// Switch track when on.
   QColor switch_track_on() const;
@@ -246,7 +290,8 @@ public:
   /// Register a theme under `theme.name`, replacing any existing entry.
   void add(Theme theme);
 
-  /// Force-update or populate the "palette" theme from the given palette (or QApplication::palette())
+  /// Force-update or populate the "palette" theme from the given palette (or
+  /// QApplication::palette())
   void update_palette_theme(const QPalette &palette);
 
   /** @brief Look up a theme by name.

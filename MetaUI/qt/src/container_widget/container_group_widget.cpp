@@ -16,6 +16,7 @@
 
 #include "meta_qt/container_group_widget.hpp"
 #include "meta_qt/container_widget.hpp"
+#include "meta_qt/ui/glide.hpp"
 #include "meta_qt/ui/theme.hpp"
 
 namespace meta::qt
@@ -65,7 +66,7 @@ public:
     if (index < 0 || index >= this->count()) return;
     this->current = index;
     this->slide->stop();
-    if (!animate || !this->isVisible())
+    if (!animate || !this->isVisible() || !Glide::enabled())
     {
       this->position = index;
       this->update();

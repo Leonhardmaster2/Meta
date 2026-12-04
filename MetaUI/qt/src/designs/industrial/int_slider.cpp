@@ -7,11 +7,14 @@
 #include <cmath>
 #include <limits>
 
+#include <QEnterEvent>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QResizeEvent>
 #include <QWheelEvent>
+
+#include "meta_qt/designs/industrial/slider_highlight.hpp"
 
 namespace meta::qt::industrial
 {
@@ -77,6 +80,7 @@ IntSlider::IntSlider(Attribute<int>   &attr,
   setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
   glide_ = new Glide(theme().metrics.glide_ms, this);
+  highlight_ = new SliderHighlight(*this, theme().metrics);
 
   // The glide drives the painted position only. value_ is set up front by
   // apply_value(), so neither the readout nor the model ever shows an
@@ -198,11 +202,15 @@ void IntSlider::paintEvent(QPaintEvent *)
   visual.locked = is_locked();
   visual.unbounded = unbounded_;
   visual.dragging = dragging_;
+  visual.hover = highlight_ ? highlight_->hover() : 0.0;
+  visual.drag = highlight_ ? highlight_->drag() : 0.0;
 
   QFont label_font = row_label_font();
-  visual.label = elide_label(QString::fromStdString(label_),
-                             label_font,
-                             geometry.label.width());
+  visual.label = elide_label(
+      QString::fromStdString(label_),
+      label_font,
+      field_ ? label_room(theme(), geometry, field_->font(), field_->text())
+             : geometry.label.width());
 
   paint_slider_row(painter, theme(), geometry, visual, height());
 }
@@ -243,6 +251,7 @@ void IntSlider::mousePressEvent(QMouseEvent *event)
   setFocus(Qt::MouseFocusReason);
 
   dragging_ = true;
+  if (highlight_) highlight_->set_dragged(true);
   begin_edit();
 
   drag_origin_x_ = event->pos().x();
@@ -267,10 +276,9 @@ void IntSlider::mousePressEvent(QMouseEvent *event)
   // hold the existing value and begin a fine/coarse drag from where it sits.
   if (!(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)))
   {
-    const int   travel = std::max(1,
-                                g.rail.width() - theme().metrics.thumb_width);
+    const int   travel = std::max(1, g.rail.width() - g.thumb.width());
     const qreal click_norm = std::clamp(
-        qreal(event->pos().x() - g.rail.x() - theme().metrics.thumb_width / 2) /
+        qreal(event->pos().x() - g.rail.x() - g.thumb.width() / 2) /
             qreal(travel),
         0.0,
         1.0);
@@ -298,6 +306,7 @@ void IntSlider::mouseReleaseEvent(QMouseEvent *event)
   if (!dragging_) return;
 
   dragging_ = false;
+  if (highlight_) highlight_->set_dragged(false);
 
   if (unbounded_)
   {
@@ -315,6 +324,18 @@ void IntSlider::mouseReleaseEvent(QMouseEvent *event)
   end_edit();
 }
 
+void IntSlider::enterEvent(QEnterEvent *event)
+{
+  if (highlight_) highlight_->set_hovered(true);
+  Control<int>::enterEvent(event);
+}
+
+void IntSlider::leaveEvent(QEvent *event)
+{
+  if (highlight_) highlight_->set_hovered(false);
+  Control<int>::leaveEvent(event);
+}
+
 void IntSlider::mouseDoubleClickEvent(QMouseEvent *event)
 {
   if (is_locked()) return;
@@ -328,6 +349,7 @@ void IntSlider::mouseDoubleClickEvent(QMouseEvent *event)
   try
   {
     dragging_ = false;
+    if (highlight_) highlight_->set_dragged(false);
     commit_value(std::any_cast<int>(def)); // the reset glides where it can
   }
   catch (const std::bad_any_cast &)
@@ -381,12 +403,11 @@ bool IntSlider::eventFilter(QObject *watched, QEvent *event)
 
 void IntSlider::set_from_position(int x, Qt::KeyboardModifiers modifiers)
 {
-  const Metrics       &m = theme().metrics;
   const SliderGeometry g = SliderGeometry::compute(theme(),
                                                    width(),
                                                    height(),
                                                    norm_);
-  const int            travel = std::max(1, g.rail.width() - m.thumb_width);
+  const int            travel = std::max(1, g.rail.width() - g.thumb.width());
 
   const int dx = x - drag_origin_x_;
   qreal     scale = 1.0;
@@ -421,7 +442,7 @@ void IntSlider::drag_by(int x, Qt::KeyboardModifiers modifiers)
                                                    width(),
                                                    height(),
                                                    norm_);
-  const int travel = std::max(1, g.rail.width() - theme().metrics.thumb_width);
+  const int            travel = std::max(1, g.rail.width() - g.thumb.width());
 
   norm_ = std::clamp(kRestNorm + qreal(dx) / qreal(travel), 0.0, 1.0);
   glide_->jump(norm_); // no easing under the cursor, and cancels any recentre
@@ -495,7 +516,7 @@ void IntSlider::restyle_field(bool editing)
 
   field_->setReadOnly(is_locked());
   field_->setStyleSheet(
-      field_stylesheet(theme(), editing, is_modified(), is_locked()));
+      slider_value_stylesheet(theme(), editing, is_modified(), is_locked()));
 }
 
 } // namespace meta::qt::industrial

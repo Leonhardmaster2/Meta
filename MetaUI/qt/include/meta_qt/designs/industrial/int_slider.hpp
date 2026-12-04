@@ -15,6 +15,8 @@ class QLineEdit;
 namespace meta::qt::industrial
 {
 
+class SliderHighlight;
+
 /** @brief Label / rail / value-field row for an int attribute.
  *
  * SliderInt, roughly 13% of the rows in a Hesiod node panel once Seed is
@@ -56,6 +58,8 @@ protected:
   void mouseMoveEvent(QMouseEvent *event) override;
   void mouseReleaseEvent(QMouseEvent *event) override;
   void mouseDoubleClickEvent(QMouseEvent *event) override;
+  void enterEvent(QEnterEvent *event) override;
+  void leaveEvent(QEvent *event) override;
   void handle_wheel(QWheelEvent *event) override;
   void on_state_changed() override;
   bool eventFilter(QObject *watched, QEvent *event) override;
@@ -103,6 +107,8 @@ private:
   qreal      norm_ = 0.0;
   QLineEdit *field_ = nullptr;
   bool       dragging_ = false;
+
+  SliderHighlight *highlight_ = nullptr; ///< pointer and drag, eased
 
   // --- drag reference, meaningful while dragging_
   int   drag_origin_x_ = 0;
