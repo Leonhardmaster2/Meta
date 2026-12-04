@@ -1,0 +1,2 @@
+add_executable(test_control_fades main.cpp)
+target_link_libraries(test_control_fades meta_qt)

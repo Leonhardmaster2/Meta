@@ -202,10 +202,17 @@ Theme Theme::from_palette(const QPalette &palette, const std::string &name)
   t.thumb_bottom = sink(light, 0.22);
   t.thumb_border = sink(window, 0.55);
   t.thumb_grip = mid;
-  t.knob_on_top = light;
-  t.knob_on_bottom = sink(light, 0.18);
-  t.knob_off_top = mid;
-  t.knob_off_bottom = sink(mid, 0.18);
+
+  // The switch's knob is flat: one tone, top and bottom alike. On, the track
+  // is the accent itself and the knob a dark (light-scheme: pale) dot on it;
+  // off, a light gray dot on the field. Only the switch reads these.
+  const QColor knob_on = is_dark ? sink(window, 0.45) : lift(window, 0.80);
+  const QColor knob_off = mix(text, window, 0.42);
+  t.knob_on_top = knob_on;
+  t.knob_on_bottom = knob_on;
+  t.knob_off_top = knob_off;
+  t.knob_off_bottom = knob_off;
+  t.switch_track_on_darker = 1.0;
 
   // --- accent. Follow the host rather than imposing one; assign over this
   // afterwards to pin a specific accent.

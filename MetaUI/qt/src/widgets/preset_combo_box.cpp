@@ -4,19 +4,21 @@
 #include <algorithm>
 
 #include <QAbstractItemView>
+#include <QEnterEvent>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPainterPath>
+#include <QPointer>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
 #include "meta/logger.hpp"
 
 #include "meta_qt/designs/industrial/combo.hpp"
+#include "meta_qt/ui/state_fade.hpp"
 #include "meta_qt/widgets/preset_combo_box.hpp"
 
 namespace meta::qt
@@ -60,6 +62,13 @@ void PresetComboBox::set_theme(const Theme &theme)
 {
   this->theme_ = theme;
   this->industrial_ = true;
+
+  if (!this->hover_)
+  {
+    const Metrics &m = this->theme_.metrics;
+    this->hover_ = new StateFade(*this, m.hover_in_ms, m.hover_out_ms);
+    this->open_ = new StateFade(*this, m.open_in_ms, m.open_out_ms);
+  }
 
   if (this->combo) this->combo->hide();
 
@@ -112,6 +121,18 @@ QSize PresetComboBox::sizeHint() const
   if (this->industrial_) return QSize(420, this->theme_.metrics.row_height + 4);
 
   return QWidget::sizeHint();
+}
+
+void PresetComboBox::enterEvent(QEnterEvent *event)
+{
+  if (this->hover_) this->hover_->set(true);
+  QWidget::enterEvent(event);
+}
+
+void PresetComboBox::leaveEvent(QEvent *event)
+{
+  if (this->hover_) this->hover_->set(false);
+  QWidget::leaveEvent(event);
 }
 
 void PresetComboBox::mouseReleaseEvent(QMouseEvent *event)
@@ -184,38 +205,17 @@ void PresetComboBox::paintEvent(QPaintEvent *event)
                     inner_rect.width() - label_width - m.gap,
                     m.value_field_height);
 
-  // Field box
-  painter.setPen(
-      QPen(this->popup_open_ ? this->theme_.accent : this->theme_.field_border,
-           1));
-  painter.setBrush(this->theme_.field);
-  painter.drawRoundedRect(QRectF(field).adjusted(0.5, 0.5, -0.5, -0.5),
-                          m.radius,
-                          m.radius);
+  const QString display_text = this->current_preset.empty()
+                                   ? tr("[Save preset...]")
+                                   : QString::fromStdString(
+                                         this->current_preset);
 
-  // Current preset text
-  QString display_text = this->current_preset.empty()
-                             ? tr("[Save preset...]")
-                             : QString::fromStdString(this->current_preset);
-
-  painter.setFont(ui_font(12));
-  painter.setPen(this->theme_.ink_primary);
-  painter.drawText(field.adjusted(8, 0, -22, 0),
-                   Qt::AlignLeft | Qt::AlignVCenter,
-                   painter.fontMetrics().elidedText(display_text,
-                                                    Qt::ElideRight,
-                                                    field.width() - 30));
-
-  // Chevron
-  const QPoint centre(field.right() - 12, field.center().y());
-  QPainterPath chevron;
-  chevron.moveTo(centre.x() - 4, centre.y() - 2);
-  chevron.lineTo(centre.x(), centre.y() + 2);
-  chevron.lineTo(centre.x() + 4, centre.y() - 2);
-
-  painter.setBrush(Qt::NoBrush);
-  painter.setPen(QPen(this->theme_.ink_icon, 1.5));
-  painter.drawPath(chevron);
+  industrial::paint_combo_box(painter,
+                              this->theme_,
+                              field,
+                              display_text,
+                              this->hover_ ? this->hover_->value() : 0.0,
+                              this->open_ ? this->open_->value() : 0.0);
 }
 
 void PresetComboBox::open_industrial_popup()
@@ -246,32 +246,6 @@ void PresetComboBox::open_industrial_popup()
                                            items,
                                            current_idx,
                                            this);
-
-  this->connect(popup,
-                &industrial::ComboPopup::selected,
-                this,
-                [this, names](int index)
-                {
-                  if (index == 0)
-                  {
-                    this->save_new_preset();
-                    return;
-                  }
-
-                  const int name_idx = index - 1;
-                  if (name_idx >= 0 && name_idx < int(names.size()))
-                  {
-                    const std::string &name = names[name_idx];
-                    if (this->snapshot_manager->has(name))
-                    {
-                      this->current_preset = name;
-                      this->update();
-                      Q_EMIT this->preset_selected(
-                          name,
-                          this->snapshot_manager->load(name));
-                    }
-                  }
-                });
 
   this->connect(popup,
                 &industrial::ComboPopup::item_context_menu_requested,
@@ -318,14 +292,14 @@ void PresetComboBox::open_industrial_popup()
   this->connect(popup,
                 &QObject::destroyed,
                 this,
-                [this]()
+                // Guarded: a combo destroyed with its list open deletes the
+                // fade before the list.
+                [fade = QPointer<StateFade>(this->open_)]()
                 {
-                  this->popup_open_ = false;
-                  this->update();
+                  if (fade) fade->set(false);
                 });
 
-  this->popup_open_ = true;
-  this->update();
+  if (this->open_) this->open_->set(true);
 
   const Metrics &m = this->theme_.metrics;
   const int      margin = m.section_card_margin;

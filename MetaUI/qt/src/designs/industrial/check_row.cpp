@@ -3,12 +3,15 @@
    this software. */
 #include "meta_qt/designs/industrial/check_row.hpp"
 
+#include <algorithm>
 #include <cmath>
 
+#include <QEnterEvent>
 #include <QKeyEvent>
-#include <QLinearGradient>
 #include <QMouseEvent>
 #include <QPainter>
+
+#include "meta_qt/ui/state_fade.hpp"
 
 namespace meta::qt::industrial
 {
@@ -32,7 +35,11 @@ CheckRow::CheckRow(Attribute<bool>  &attr,
   setFixedHeight(theme().metrics.check_row_height);
   setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
-  glide_ = new Glide(theme().metrics.switch_ms, this);
+  const Metrics &m = theme().metrics;
+
+  // A knob is thrown rather than placed: a little past its seat, then home.
+  glide_ = new Glide(m.switch_ms, this);
+  glide_->set_curve(spring_curve());
   connect(glide_,
           &Glide::tick,
           this,
@@ -42,6 +49,9 @@ CheckRow::CheckRow(Attribute<bool>  &attr,
             update();
           });
   glide_->jump(knob_);
+
+  hover_ = new StateFade(*this, m.hover_in_ms, m.hover_out_ms);
+  press_ = new StateFade(*this, m.press_in_ms, m.press_out_ms);
 }
 
 void CheckRow::set(const bool &value)
@@ -89,44 +99,64 @@ void CheckRow::paintEvent(QPaintEvent *)
   painter.setOpacity(locked ? t.locked_thumb_alpha : 1.0);
 
   // --- track. On uses the accent, consistent with the rail: fills are accent,
-  // never a state colour.
+  // never a state colour. The colours blend across the travel so the track
+  // follows the knob rather than snapping at the midpoint; the spring carries
+  // the knob a little past its seat, the colours stop there.
   const QRect track = switch_rect();
-  QColor      track_color = t.switch_track_off;
-  if (knob_ > 0.0)
-  {
-    QColor on = t.switch_track_on();
-    // blend across the travel so the track follows the knob rather than
-    // snapping at the midpoint
-    track_color = QColor::fromRgbF(
-        t.switch_track_off.redF() * (1.0 - knob_) + on.redF() * knob_,
-        t.switch_track_off.greenF() * (1.0 - knob_) + on.greenF() * knob_,
-        t.switch_track_off.blueF() * (1.0 - knob_) + on.blueF() * knob_);
-  }
+  const qreal on = std::clamp(knob_, 0.0, 1.0);
+  const qreal lit = locked ? 0.0 : hover_->value();
+  const qreal held = locked ? 0.0 : press_->value();
 
-  painter.setPen(QPen(t.hairline, 1));
-  painter.setBrush(track_color);
-  painter.drawRoundedRect(QRectF(track).adjusted(0.5, 0.5, -0.5, -0.5),
-                          m.radius,
-                          m.radius);
+  const QColor track_on = t.switch_track_on();
+  // Under the pointer the track and the knob lift; the edge keeps its line.
+  painter.setPen(QPen(blend(t.hairline, track_on, on), 1));
+  painter.setBrush(
+      blend(blend(t.switch_track_off, t.field_hover, lit), track_on, on));
+  const QRectF track_f = QRectF(track).adjusted(0.5, 0.5, -0.5, -0.5);
+  painter.drawRoundedRect(track_f,
+                          track_f.height() / 2.0,
+                          track_f.height() / 2.0);
 
-  // --- knob
-  const int   travel = m.switch_width - m.knob_size - 2 * m.knob_inset;
-  const QRect knob(track.x() + m.knob_inset + int(std::round(knob_ * travel)),
-                   track.y() + m.knob_inset,
-                   m.knob_size,
-                   m.switch_height - 2 * m.knob_inset);
+  // --- knob. Flat and round, placed in fractions of a pixel: rounded to whole
+  // ones, its travel would be a few visible steps. It lengthens in flight and,
+  // away from its seat, while pressed; it is round again at either end. The
+  // spring may carry it half an inset past its seat, no further.
+  const qreal travel = m.switch_width - m.knob_size - 2 * m.knob_inset;
+  const qreal flight = m.knob_stretch * (1.0 - std::abs(2.0 * on - 1.0));
+  const qreal press = m.knob_press_stretch * held;
+  const qreal stretch = std::max(flight, press);
+  const qreal left = track.x() + m.knob_inset + knob_ * travel -
+                     (value_ ? press : 0.0) -
+                     std::max(0.0, flight - press) / 2.0;
+  const qreal  slack = m.knob_inset / 2.0;
+  const QRectF knob(std::clamp<qreal>(left,
+                                      track.x() + slack,
+                                      track.x() + m.switch_width - slack -
+                                          m.knob_size - stretch),
+                    track.y() + m.knob_inset,
+                    m.knob_size + stretch,
+                    m.switch_height - 2 * m.knob_inset);
 
-  QLinearGradient metal(knob.topLeft(), knob.bottomLeft());
-  metal.setColorAt(0.0, value_ ? t.knob_on_top : t.knob_off_top);
-  metal.setColorAt(1.0, value_ ? t.knob_on_bottom : t.knob_off_bottom);
-
-  painter.setPen(QPen(t.thumb_border, 1));
-  painter.setBrush(metal);
-  painter.drawRoundedRect(QRectF(knob).adjusted(0.5, 0.5, -0.5, -0.5),
-                          m.radius,
-                          m.radius);
+  const QColor knob_off = blend(t.knob_off_top,
+                                t.ink_primary,
+                                t.switch_knob_hover * lit);
+  painter.setPen(Qt::NoPen);
+  painter.setBrush(blend(knob_off, t.knob_on_top, on));
+  painter.drawRoundedRect(knob, knob.height() / 2.0, knob.height() / 2.0);
 
   painter.setOpacity(1.0);
+}
+
+void CheckRow::enterEvent(QEnterEvent *event)
+{
+  hover_->set(true);
+  Control<bool>::enterEvent(event);
+}
+
+void CheckRow::leaveEvent(QEvent *event)
+{
+  hover_->set(false);
+  Control<bool>::leaveEvent(event);
 }
 
 void CheckRow::mousePressEvent(QMouseEvent *event)
@@ -139,12 +169,14 @@ void CheckRow::mousePressEvent(QMouseEvent *event)
 
   setFocus(Qt::MouseFocusReason);
   pressed_ = true;
+  press_->set(true);
 }
 
 void CheckRow::mouseReleaseEvent(QMouseEvent *event)
 {
   if (!pressed_) return;
   pressed_ = false;
+  press_->set(false);
 
   // The whole row is the hit target, not just the switch.
   if (rect().contains(event->pos())) toggle();

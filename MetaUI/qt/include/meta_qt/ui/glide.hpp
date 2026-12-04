@@ -82,4 +82,8 @@ QEasingCurve enter_curve();
 /// drag let go).
 QEasingCurve change_curve();
 
+/// A damped spring's step response: from rest to about 5 % past the target,
+/// then settled. For what is thrown rather than placed, like a switch's knob.
+QEasingCurve spring_curve();
+
 } // namespace meta::qt

@@ -117,6 +117,32 @@ struct Metrics
   int slider_hover_out_ms = 210;
   int slider_drag_in_ms = 80;
   int slider_drag_out_ms = 170;
+
+  // --- hover, press and open fades of the combo fields and switches. In
+  // faster than out.
+  int hover_in_ms = 130;
+  int hover_out_ms = 210;
+  int press_in_ms = 75;
+  int press_out_ms = 160;
+  int open_in_ms = 220; ///< a combo field taking on its open look
+  int open_out_ms = 180;
+  int popup_close_ms = 130;    ///< a combo list put away; opens in section_ms
+  int highlight_move_ms = 120; ///< a highlight moving from item to item
+
+  // --- chevron on a combo field
+  qreal chevron_width = 8.0;
+  qreal chevron_height = 4.0;
+  qreal chevron_stroke = 1.5;
+  int   combo_chevron_inset = 12; ///< chevron center from the field's right
+
+  // --- combo list
+  int popup_highlight_inset = 5; ///< highlight from the sides of the list
+  int popup_highlight_radius = 3;
+
+  // --- switch knob: a little longer in flight and while pressed, round again
+  // at either end
+  qreal knob_stretch = 4.0;
+  qreal knob_press_stretch = 2.5;
 };
 
 /** @brief A complete colourway plus geometry.
@@ -243,6 +269,9 @@ struct Theme
   qreal slider_field_hover = 0.25;  ///< field towards field_hover
   qreal slider_border_hover = 0.55; ///< border towards field_border_hover
   qreal slider_border_drag = 0.35;  ///< border towards the accent
+
+  // --- switches, under the pointer
+  qreal switch_knob_hover = 0.25; ///< off knob towards ink_primary
 
   Metrics metrics;
 

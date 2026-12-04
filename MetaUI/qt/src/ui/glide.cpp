@@ -3,6 +3,8 @@
    this software. */
 #include "meta_qt/ui/glide.hpp"
 
+#include <cmath>
+
 #include <QEasingCurve>
 #include <QPointF>
 
@@ -23,11 +25,31 @@ QEasingCurve bezier(qreal x1, qreal y1, qreal x2, qreal y2)
   return curve;
 }
 
+/// Underdamped spring, normalized to settle by the end of the curve. Decay
+/// and frequency together give the overshoot: exp(-pi * decay / frequency),
+/// about 5 %.
+qreal spring_response(qreal x)
+{
+  constexpr qreal decay = 7.5;
+  constexpr qreal frequency = 8.0;
+  if (x >= 1.0) return 1.0;
+  return 1.0 -
+         std::exp(-decay * x) * (std::cos(frequency * x) +
+                                 (decay / frequency) * std::sin(frequency * x));
+}
+
 } // namespace
 
 QEasingCurve enter_curve() { return bezier(0.22, 1.0, 0.36, 1.0); }
 
 QEasingCurve change_curve() { return bezier(0.45, 0.0, 0.15, 1.0); }
+
+QEasingCurve spring_curve()
+{
+  QEasingCurve curve;
+  curve.setCustomType(spring_response);
+  return curve;
+}
 
 void Glide::set_enabled(bool enabled) { motion_enabled = enabled; }
 

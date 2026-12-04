@@ -17,6 +17,8 @@
 namespace meta::qt
 {
 
+class StateFade;
+
 /**
  * @brief Combo box backed by a SnapshotManager: offers a "Save preset..."
  * action item followed by the list of saved preset names ("default" pinned
@@ -64,6 +66,8 @@ signals:
   void preset_deleted(std::string name);
 
 protected:
+  void  enterEvent(QEnterEvent *event) override;
+  void  leaveEvent(QEvent *event) override;
   void  mouseReleaseEvent(QMouseEvent *event) override;
   void  paintEvent(QPaintEvent *event) override;
   QSize sizeHint() const override;
@@ -84,9 +88,10 @@ private:
   std::function<nlohmann::json()> snapshot_provider;
   std::string                     current_preset;
 
-  bool  industrial_ = false;
-  Theme theme_;
-  bool  popup_open_ = false;
+  bool       industrial_ = false;
+  Theme      theme_;
+  StateFade *hover_ = nullptr; ///< industrial only, from set_theme()
+  StateFade *open_ = nullptr;
 
   static constexpr int save_action_index = 0;
 };

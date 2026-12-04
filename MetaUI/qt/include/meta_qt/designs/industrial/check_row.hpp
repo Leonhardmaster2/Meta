@@ -9,6 +9,11 @@
 #include "meta_qt/ui/control.hpp"
 #include "meta_qt/ui/glide.hpp"
 
+namespace meta::qt
+{
+class StateFade;
+} // namespace meta::qt
+
 namespace meta::qt::industrial
 {
 
@@ -39,6 +44,8 @@ public:
 
 protected:
   void paintEvent(QPaintEvent *event) override;
+  void enterEvent(QEnterEvent *event) override;
+  void leaveEvent(QEvent *event) override;
   void mousePressEvent(QMouseEvent *event) override;
   void mouseReleaseEvent(QMouseEvent *event) override;
   void keyPressEvent(QKeyEvent *event) override;
@@ -51,9 +58,11 @@ private:
   std::string label_;
   std::string key_;
 
-  Glide *glide_ = nullptr; ///< knob travel, 0 = off, 1 = on
-  qreal  knob_ = 0.0;
-  bool   pressed_ = false;
+  Glide     *glide_ = nullptr; ///< knob travel, 0 = off, 1 = on
+  qreal      knob_ = 0.0;
+  StateFade *hover_ = nullptr;
+  StateFade *press_ = nullptr;
+  bool       pressed_ = false;
 };
 
 } // namespace meta::qt::industrial
