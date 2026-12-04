@@ -4,9 +4,39 @@
 #include "meta_qt/ui/glide.hpp"
 
 #include <QEasingCurve>
+#include <QPointF>
 
 namespace meta::qt
 {
+
+namespace
+{
+
+bool motion_enabled = true;
+
+QEasingCurve bezier(qreal x1, qreal y1, qreal x2, qreal y2)
+{
+  QEasingCurve curve(QEasingCurve::BezierSpline);
+  curve.addCubicBezierSegment(QPointF(x1, y1),
+                              QPointF(x2, y2),
+                              QPointF(1.0, 1.0));
+  return curve;
+}
+
+} // namespace
+
+QEasingCurve enter_curve() { return bezier(0.22, 1.0, 0.36, 1.0); }
+
+QEasingCurve change_curve() { return bezier(0.45, 0.0, 0.15, 1.0); }
+
+void Glide::set_enabled(bool enabled) { motion_enabled = enabled; }
+
+bool Glide::enabled() { return motion_enabled; }
+
+int Glide::duration(int duration_ms)
+{
+  return motion_enabled ? duration_ms : 0;
+}
 
 Glide::Glide(int duration_ms, QObject *parent) : QObject(parent)
 {
@@ -30,8 +60,24 @@ Glide::Glide(int duration_ms, QObject *parent) : QObject(parent)
 
 void Glide::to(qreal target)
 {
-  if (qFuzzyCompare(target, current_) && !running())
+  // qFuzzyCompare() is relative and never matches 0 against a tiny value, so
+  // compare with one added: the values here are mostly in [0, 1].
+  if (qFuzzyCompare(target + 1.0, current_ + 1.0) && !running())
   {
+    Q_EMIT finished(current_);
+    return;
+  }
+
+  // Already on its way there: restarting would only slow it down.
+  if (running() &&
+      qFuzzyCompare(animation_.endValue().toReal() + 1.0, target + 1.0))
+    return;
+
+  if (!motion_enabled || animation_.duration() <= 0)
+  {
+    animation_.stop();
+    current_ = target;
+    Q_EMIT tick(current_);
     Q_EMIT finished(current_);
     return;
   }
@@ -42,6 +88,13 @@ void Glide::to(qreal target)
   animation_.setStartValue(current_);
   animation_.setEndValue(target);
   animation_.start();
+}
+
+void Glide::to(qreal target, int duration_ms, const QEasingCurve &curve)
+{
+  animation_.setDuration(duration_ms);
+  animation_.setEasingCurve(curve);
+  to(target);
 }
 
 void Glide::jump(qreal value)
@@ -57,5 +110,10 @@ bool Glide::running() const
 }
 
 void Glide::set_duration(int ms) { animation_.setDuration(ms); }
+
+void Glide::set_curve(const QEasingCurve &curve)
+{
+  animation_.setEasingCurve(curve);
+}
 
 } // namespace meta::qt

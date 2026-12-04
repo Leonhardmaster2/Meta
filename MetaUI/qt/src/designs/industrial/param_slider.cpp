@@ -4,12 +4,14 @@
 #include "meta_qt/designs/industrial/param_slider.hpp"
 #include <format>
 
+#include "meta_qt/designs/industrial/slider_highlight.hpp"
 #include "meta_qt/ui/number_format.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 
+#include <QEnterEvent>
 #include <QLineEdit>
 #include <QLinearGradient>
 #include <QMouseEvent>
@@ -48,7 +50,9 @@ ParamSlider::ParamSlider(Attribute<float> &attr,
   category_ = meta::common::category(attr);
   min_ = meta::common::min(attr);
   max_ = meta::common::max(attr);
-  step_ = meta::common::try_get<float>(attr, meta::keys::constraints::step, 0.f);
+  step_ = meta::common::try_get<float>(attr,
+                                       meta::keys::constraints::step,
+                                       0.f);
   log_scale_ = meta::common::try_get<bool>(attr,
                                            meta::keys::ui::log_scale,
                                            false);
@@ -97,6 +101,7 @@ ParamSlider::ParamSlider(Attribute<float> &attr,
   setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
   glide_ = new Glide(theme().metrics.glide_ms, this);
+  highlight_ = new SliderHighlight(*this, theme().metrics);
   connect(glide_,
           &Glide::tick,
           this,
@@ -147,6 +152,11 @@ ParamSlider::ParamSlider(Attribute<float> &attr,
   field_->setFrame(false);
   field_->setFont(mono_font(13));
   field_->installEventFilter(this);
+
+  // At rest the value is part of the rail: a press on it grabs the value like
+  // anywhere else, and a double-click opens it for typing. It takes the
+  // pointer back while it has the focus.
+  field_->setAttribute(Qt::WA_TransparentForMouseEvents, true);
   refresh_field();
   restyle_field();
 
@@ -270,11 +280,15 @@ void ParamSlider::paintEvent(QPaintEvent *)
   visual.locked = is_locked();
   visual.unbounded = unbounded_;
   visual.dragging = dragging_;
+  visual.hover = highlight_ ? highlight_->hover() : 0.0;
+  visual.drag = highlight_ ? highlight_->drag() : 0.0;
 
   QFont label_font = row_label_font();
-  visual.label = elide_label(QString::fromStdString(label_),
-                             label_font,
-                             geometry.label.width());
+  visual.label = elide_label(
+      QString::fromStdString(label_),
+      label_font,
+      field_ ? label_room(theme(), geometry, field_->font(), field_->text())
+             : geometry.label.width());
 
   paint_slider_row(painter, theme(), geometry, visual, height());
 }
@@ -300,6 +314,8 @@ void ParamSlider::resizeEvent(QResizeEvent *event)
 
 void ParamSlider::mousePressEvent(QMouseEvent *event)
 {
+  press_on_value_ = false;
+
   if (is_locked() || event->button() != Qt::LeftButton)
   {
     event->ignore();
@@ -316,9 +332,17 @@ void ParamSlider::mousePressEvent(QMouseEvent *event)
     return;
   }
 
+  // Measured against the text as it reads before the press moves it, and the
+  // value kept, in case this press turns out to begin a double-click.
+  press_on_value_ = field_ &&
+                    value_zone(theme(), g, field_->font(), field_->text())
+                        .contains(event->pos());
+  value_before_press_ = value_;
+
   setFocus(Qt::MouseFocusReason);
 
   dragging_ = true;
+  if (highlight_) highlight_->set_dragged(true);
   begin_edit();
 
   drag_origin_x_ = event->pos().x();
@@ -343,10 +367,9 @@ void ParamSlider::mousePressEvent(QMouseEvent *event)
   // hold the existing value and begin a fine/coarse drag from where it sits.
   if (!(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)))
   {
-    const int   travel = std::max(1,
-                                g.rail.width() - theme().metrics.thumb_width);
+    const int   travel = std::max(1, g.rail.width() - g.thumb.width());
     const qreal click_norm = std::clamp(
-        qreal(event->pos().x() - g.rail.x() - theme().metrics.thumb_width / 2) /
+        qreal(event->pos().x() - g.rail.x() - g.thumb.width() / 2) /
             qreal(travel),
         0.0,
         1.0);
@@ -374,6 +397,7 @@ void ParamSlider::mouseReleaseEvent(QMouseEvent *event)
   if (!dragging_) return;
 
   dragging_ = false;
+  if (highlight_) highlight_->set_dragged(false);
 
   if (unbounded_)
   {
@@ -391,9 +415,37 @@ void ParamSlider::mouseReleaseEvent(QMouseEvent *event)
   end_edit();
 }
 
+void ParamSlider::enterEvent(QEnterEvent *event)
+{
+  if (highlight_) highlight_->set_hovered(true);
+  Control<float>::enterEvent(event);
+}
+
+void ParamSlider::leaveEvent(QEvent *event)
+{
+  if (highlight_) highlight_->set_hovered(false);
+  Control<float>::leaveEvent(event);
+}
+
 void ParamSlider::mouseDoubleClickEvent(QMouseEvent *event)
 {
   if (is_locked()) return;
+
+  if (press_on_value_ && field_)
+  {
+    // Double-click on the value types one. The first click of it jumped the
+    // value to where it landed, so put back what was there before opening
+    // the field: typing starts from the number the user was looking at.
+    dragging_ = false;
+    if (highlight_) highlight_->set_dragged(false);
+    commit_value(value_before_press_);
+
+    field_->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+    field_->setFocus(Qt::MouseFocusReason);
+    field_->selectAll();
+    event->accept();
+    return;
+  }
 
   const auto &provider = context().default_value;
   if (!provider) return;
@@ -404,6 +456,7 @@ void ParamSlider::mouseDoubleClickEvent(QMouseEvent *event)
   try
   {
     dragging_ = false;
+    if (highlight_) highlight_->set_dragged(false);
     commit_value(std::any_cast<float>(def)); // the reset glides where it can
   }
   catch (const std::bad_any_cast &)
@@ -474,6 +527,10 @@ bool ParamSlider::eventFilter(QObject *watched, QEvent *event)
     const bool editing = event->type() == QEvent::FocusIn;
     if (!editing) refresh_field(true);
     restyle_field(editing);
+
+    // Being typed in, the field takes the pointer for the caret and the
+    // selection; at rest it lets it through to the rail.
+    field_->setAttribute(Qt::WA_TransparentForMouseEvents, !editing);
   }
 
   return Control<float>::eventFilter(watched, event);
@@ -481,12 +538,11 @@ bool ParamSlider::eventFilter(QObject *watched, QEvent *event)
 
 void ParamSlider::set_from_position(int x, Qt::KeyboardModifiers modifiers)
 {
-  const Metrics       &m = theme().metrics;
   const SliderGeometry g = SliderGeometry::compute(theme(),
                                                    width(),
                                                    height(),
                                                    norm_);
-  const int            travel = std::max(1, g.rail.width() - m.thumb_width);
+  const int            travel = std::max(1, g.rail.width() - g.thumb.width());
 
   const int dx = x - drag_origin_x_;
   qreal     scale = 1.0;
@@ -495,10 +551,11 @@ void ParamSlider::set_from_position(int x, Qt::KeyboardModifiers modifiers)
   else if (modifiers & Qt::ShiftModifier)
     scale *= kFineMultiplier;
 
-  const qreal effective_travel =
-      (step_ > 0.f && !log_scale_ && max_ > min_)
-          ? std::max(qreal(travel), qreal(max_ - min_) / qreal(step_))
-          : qreal(travel);
+  const qreal effective_travel = (step_ > 0.f && !log_scale_ && max_ > min_)
+                                     ? std::max(qreal(travel),
+                                                qreal(max_ - min_) /
+                                                    qreal(step_))
+                                     : qreal(travel);
   const qreal d_norm = (qreal(dx) * scale) / effective_travel;
   qreal       t = std::clamp(norm_at_press_ + d_norm, 0.0, 1.0);
   if (step_ > 0.f)
@@ -543,7 +600,7 @@ void ParamSlider::drag_by(int x, Qt::KeyboardModifiers modifiers)
                                                    width(),
                                                    height(),
                                                    norm_);
-  const int travel = std::max(1, g.rail.width() - theme().metrics.thumb_width);
+  const int            travel = std::max(1, g.rail.width() - g.thumb.width());
 
   norm_ = std::clamp(kRestNorm + qreal(dx) / qreal(travel), 0.0, 1.0);
   glide_->jump(norm_); // no easing under the cursor, and cancels any recentre
@@ -623,24 +680,9 @@ void ParamSlider::restyle_field(bool editing)
 {
   if (!field_) return;
 
-  const Theme &t = theme();
-
-  const QColor bg = editing ? t.field_editing : t.field;
-  const QColor border = editing ? t.accent : t.field_border;
-
   field_->setReadOnly(is_locked());
   field_->setStyleSheet(
-      QString("QLineEdit {"
-              " background: %1;"
-              " border: 1px solid %2;"
-              " border-radius: %3px;"
-              " color: %4;"
-              " padding-right: 4px;"
-              "}")
-          .arg(bg.name())
-          .arg(border.name())
-          .arg(t.metrics.radius)
-          .arg(t.state_ink(is_modified(), is_locked()).name()));
+      slider_value_stylesheet(theme(), editing, is_modified(), is_locked()));
 }
 
 } // namespace meta::qt::industrial

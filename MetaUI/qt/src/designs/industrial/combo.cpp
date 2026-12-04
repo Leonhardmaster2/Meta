@@ -16,6 +16,8 @@
 #include <QScreen>
 #include <QVariantAnimation>
 
+#include "meta_qt/ui/glide.hpp"
+
 namespace meta::qt::industrial
 {
 
@@ -122,6 +124,7 @@ void ComboPopup::animate_to(int height)
     animation_->setEndValue(height);
     animation_->setCurrentTime(0);
   }
+  animation_->setDuration(Glide::duration(theme_->metrics.section_ms));
   animation_->start();
 }
 

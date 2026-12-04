@@ -9,10 +9,18 @@
 //    accepts: dragging is held to the rail, typing goes to the real maximum.
 //    This used to key off a maximum of exactly 64, which caught unrelated
 //    parameters whose 64 is a hard cap rather than a comfortable rail end.
+//
+// 3. The value over the rail. A press on the value text used to land in the
+//    value field, so the rail could not be grabbed there. A press and drag
+//    over it now moves the value like anywhere else on the rail; only a
+//    double-click on it opens the field, without leaving the first click's
+//    jump behind. A double-click elsewhere still resets.
 
+#include <any>
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <string>
 #include <utility>
 
 #include <QApplication>
@@ -73,6 +81,167 @@ void click_rail(QWidget *slider, int x)
   }
 
   flush();
+}
+
+/** @brief Send a mouse event where a user's would go.
+ *
+ * To the child under the pointer if it takes the pointer, else the slider, so
+ * a value field that swallows presses shows up here exactly as it would on
+ * screen. The receiver of the press keeps the rest of the gesture, as Qt's
+ * implicit grab does.
+ */
+class Pointer
+{
+public:
+  Pointer(QWidget *slider, QPoint pos) : slider_(slider)
+  {
+    target_ = slider->childAt(pos);
+    if (!target_) target_ = slider;
+  }
+
+  void send(QEvent::Type     type,
+            QPoint           pos,
+            Qt::MouseButton  button,
+            Qt::MouseButtons buttons)
+  {
+    const QPoint local = target_->mapFrom(slider_, pos);
+    QMouseEvent  event(type,
+                      QPointF(local),
+                      QPointF(target_->mapToGlobal(local)),
+                      button,
+                      buttons,
+                      Qt::NoModifier);
+    QApplication::sendEvent(target_, &event);
+  }
+
+private:
+  QWidget *slider_ = nullptr;
+  QWidget *target_ = nullptr;
+};
+
+/// Press at `from`, drag to `to` and let go there.
+void drag(QWidget *slider, QPoint from, QPoint to)
+{
+  Pointer pointer(slider, from);
+  pointer.send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+  pointer.send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+  pointer.send(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+  flush();
+}
+
+/// The events of a double-click at `pos`, in the order Qt delivers them.
+void double_click(QWidget *slider, QPoint pos)
+{
+  Pointer pointer(slider, pos);
+  pointer.send(QEvent::MouseButtonPress, pos, Qt::LeftButton, Qt::LeftButton);
+  pointer.send(QEvent::MouseButtonRelease, pos, Qt::LeftButton, Qt::NoButton);
+  pointer.send(QEvent::MouseButtonDblClick,
+               pos,
+               Qt::LeftButton,
+               Qt::LeftButton);
+  pointer.send(QEvent::MouseButtonRelease, pos, Qt::LeftButton, Qt::NoButton);
+  flush();
+}
+
+/// Where the value's digits sit in `slider` right now.
+QPoint value_point(const Theme &theme, QWidget *slider, qreal norm)
+{
+  const auto geometry = industrial::SliderGeometry::compute(theme,
+                                                            slider->width(),
+                                                            slider->height(),
+                                                            norm);
+  QLineEdit *field = field_of(slider);
+  if (!field) return geometry.field.center();
+
+  return industrial::value_zone(theme, geometry, field->font(), field->text())
+      .center();
+}
+
+/** @brief Drive the value over the rail on a float or int slider.
+ *
+ * `at_rest` is a value well left of the value text, `fallback` the default a
+ * double-click off the value resets to. Both sliders must answer the same way,
+ * because they share the chrome.
+ */
+template <typename Slider, typename T>
+void check_value_over_rail(const Theme &theme,
+                           Slider      &slider,
+                           T            at_rest,
+                           T            fallback,
+                           T            span,
+                           const char  *name)
+{
+  const auto tag = [name](const char *what)
+  { return std::string(name) + ": " + what; };
+
+  slider.resize(400, 36);
+  slider.show();
+  slider.activateWindow();
+  flush();
+
+  QLineEdit *field = field_of(&slider);
+  check(field != nullptr, tag("has a value field").c_str());
+  if (!field) return;
+
+  // A window being activated hands its focus to the first child that takes
+  // it, which here is the field. In a panel the row is at rest.
+  slider.setFocus(Qt::OtherFocusReason);
+  flush();
+  check(field->testAttribute(Qt::WA_TransparentForMouseEvents),
+        tag("at rest the field lets the pointer through").c_str());
+
+  const auto   geometry = industrial::SliderGeometry::compute(theme,
+                                                            slider.width(),
+                                                            slider.height(),
+                                                            0.5);
+  const QPoint middle(geometry.rail.center().x(), slider.height() / 2);
+
+  // --- press and drag over the value moves the value
+  slider.set(at_rest);
+  flush();
+  drag(&slider, value_point(theme, &slider, 0.5), middle);
+  std::cout << name << " dragged from the value to the middle: " << slider.get()
+            << '\n';
+  check(std::abs(double(slider.get()) - double(span) / 2.0) <
+            double(span) * 0.02,
+        tag("a drag that starts on the value moves the value").c_str());
+  check(QApplication::focusWidget() != field,
+        tag("a press on the value does not open the field").c_str());
+
+  // --- double-click on the value types, and leaves the value alone
+  slider.set(at_rest);
+  flush();
+  double_click(&slider, value_point(theme, &slider, 0.5));
+  check(slider.get() == at_rest,
+        tag("a double-click on the value leaves the value unchanged").c_str());
+  check(QApplication::focusWidget() == field,
+        tag("a double-click on the value opens the field").c_str());
+  check(!field->testAttribute(Qt::WA_TransparentForMouseEvents),
+        tag("the open field takes the pointer").c_str());
+
+  // closing the field hands the value back to the rail
+  slider.setFocus(Qt::OtherFocusReason);
+  flush();
+  check(slider.get() == at_rest,
+        tag("closing the untouched field keeps the value").c_str());
+  check(field->testAttribute(Qt::WA_TransparentForMouseEvents),
+        tag("the closed field lets the pointer through again").c_str());
+
+  drag(&slider, value_point(theme, &slider, 0.5), middle);
+  check(std::abs(double(slider.get()) - double(span) / 2.0) <
+            double(span) * 0.02,
+        tag("after typing, a drag on the value moves it again").c_str());
+
+  // --- double-click elsewhere on the row resets
+  const QPoint quarter(geometry.rail.left() + geometry.rail.width() / 4,
+                       slider.height() / 2);
+  double_click(&slider, quarter);
+  check(slider.get() == fallback,
+        tag("a double-click off the value resets it").c_str());
+  check(QApplication::focusWidget() != field,
+        tag("a double-click off the value does not open the field").c_str());
+
+  slider.hide();
 }
 
 meta::Attribute<float> *make_attr(meta::AttributeContainer &container,
@@ -338,6 +507,32 @@ int main(int argc, char **argv)
       check(field->text() == "0.00",
             "a small value under a {:.2f} spec formats strictly as 0.00");
     }
+  }
+
+  // --- the value over the rail: drag through it, double-click to type -----
+  {
+    RowContext reset_ctx = ctx;
+    reset_ctx.default_value = [](const std::string &key) -> std::any
+    {
+      if (key == "over_value_float") return 0.75f;
+      if (key == "over_value_int") return 75;
+      return {};
+    };
+
+    auto *float_attr = make_attr(container,
+                                 "over_value_float",
+                                 0.25f,
+                                 0.f,
+                                 1.f);
+
+    industrial::ParamSlider float_slider(*float_attr, reset_ctx);
+    check_value_over_rail(theme, float_slider, 0.25f, 0.75f, 1.f, "float");
+
+    auto *int_attr = container.add("over_value_int", 25);
+    int_attr->metadata().add(meta::keys::constraints::min, 0);
+    int_attr->metadata().add(meta::keys::constraints::max, 100);
+    industrial::IntSlider int_slider(*int_attr, reset_ctx);
+    check_value_over_rail(theme, int_slider, 25, 75, 100, "int");
   }
 
   std::cout << "slider mapping checks: failures=" << failures << '\n';
