@@ -64,10 +64,10 @@ SliderGeometry SliderGeometry::compute(const Theme &theme,
   return g;
 }
 
-int label_room(const Theme          &theme,
-               const SliderGeometry &geometry,
-               const QFont          &value_font,
-               const QString        &value_text)
+QRect value_zone(const Theme          &theme,
+                 const SliderGeometry &geometry,
+                 const QFont          &value_font,
+                 const QString        &value_text)
 {
   const Metrics &m = theme.metrics;
 
@@ -75,7 +75,18 @@ int label_room(const Theme          &theme,
   const int text_left = geometry.field.right() - 1 - m.value_field_padding -
                         QFontMetrics(value_font).horizontalAdvance(value_text);
 
-  return std::clamp(text_left - m.gap - geometry.label.left(),
+  return QRect(QPoint(text_left - m.gap, geometry.rail.top()),
+               QPoint(geometry.field.right(), geometry.rail.bottom()));
+}
+
+int label_room(const Theme          &theme,
+               const SliderGeometry &geometry,
+               const QFont          &value_font,
+               const QString        &value_text)
+{
+  const QRect zone = value_zone(theme, geometry, value_font, value_text);
+
+  return std::clamp(zone.left() - geometry.label.left(),
                     0,
                     geometry.label.width());
 }

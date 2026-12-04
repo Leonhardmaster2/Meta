@@ -152,6 +152,11 @@ ParamSlider::ParamSlider(Attribute<float> &attr,
   field_->setFrame(false);
   field_->setFont(mono_font(13));
   field_->installEventFilter(this);
+
+  // At rest the value is part of the rail: a press on it grabs the value like
+  // anywhere else, and a double-click opens it for typing. It takes the
+  // pointer back while it has the focus.
+  field_->setAttribute(Qt::WA_TransparentForMouseEvents, true);
   refresh_field();
   restyle_field();
 
@@ -309,6 +314,8 @@ void ParamSlider::resizeEvent(QResizeEvent *event)
 
 void ParamSlider::mousePressEvent(QMouseEvent *event)
 {
+  press_on_value_ = false;
+
   if (is_locked() || event->button() != Qt::LeftButton)
   {
     event->ignore();
@@ -324,6 +331,13 @@ void ParamSlider::mousePressEvent(QMouseEvent *event)
     event->ignore();
     return;
   }
+
+  // Measured against the text as it reads before the press moves it, and the
+  // value kept, in case this press turns out to begin a double-click.
+  press_on_value_ = field_ &&
+                    value_zone(theme(), g, field_->font(), field_->text())
+                        .contains(event->pos());
+  value_before_press_ = value_;
 
   setFocus(Qt::MouseFocusReason);
 
@@ -417,6 +431,22 @@ void ParamSlider::mouseDoubleClickEvent(QMouseEvent *event)
 {
   if (is_locked()) return;
 
+  if (press_on_value_ && field_)
+  {
+    // Double-click on the value types one. The first click of it jumped the
+    // value to where it landed, so put back what was there before opening
+    // the field: typing starts from the number the user was looking at.
+    dragging_ = false;
+    if (highlight_) highlight_->set_dragged(false);
+    commit_value(value_before_press_);
+
+    field_->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+    field_->setFocus(Qt::MouseFocusReason);
+    field_->selectAll();
+    event->accept();
+    return;
+  }
+
   const auto &provider = context().default_value;
   if (!provider) return;
 
@@ -497,6 +527,10 @@ bool ParamSlider::eventFilter(QObject *watched, QEvent *event)
     const bool editing = event->type() == QEvent::FocusIn;
     if (!editing) refresh_field(true);
     restyle_field(editing);
+
+    // Being typed in, the field takes the pointer for the caret and the
+    // selection; at rest it lets it through to the rail.
+    field_->setAttribute(Qt::WA_TransparentForMouseEvents, !editing);
   }
 
   return Control<float>::eventFilter(watched, event);

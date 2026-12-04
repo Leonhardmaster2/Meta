@@ -79,10 +79,22 @@ void paint_slider_row(QPainter             &painter,
                       const SliderVisual   &visual,
                       int                   height);
 
+/** @brief The part of the row that belongs to the value: its digits, and the
+ * gap that keeps the label off them, over the rail's full height.
+ *
+ * At rest the value field lets the pointer through, so a press here grabs the
+ * rail like anywhere else. Only a double-click here opens the field for typing;
+ * elsewhere on the row it resets the value.
+ */
+QRect value_zone(const Theme          &theme,
+                 const SliderGeometry &geometry,
+                 const QFont          &value_font,
+                 const QString        &value_text);
+
 /** @brief Width the label may take without running into the value.
  *
  * The value is right-aligned in its field and usually short, so the label
- * may run on under the empty part of the field, up to a gap before the text.
+ * may run on under the empty part of the field, up to the value_zone().
  */
 int label_room(const Theme          &theme,
                const SliderGeometry &geometry,

@@ -114,6 +114,10 @@ private:
   int   drag_origin_x_ = 0;
   int   value_at_press_ = 0;
   qreal norm_at_press_ = 0.0;
+
+  // --- the last press, for the double-click that may follow it
+  bool press_on_value_ = false; ///< landed on the value_zone()
+  int  value_before_press_ = 0; ///< before the press jumped the value
 };
 
 } // namespace meta::qt::industrial
