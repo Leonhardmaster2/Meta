@@ -9,14 +9,17 @@
 #include <QCloseEvent>
 #include <QDateTime>
 #include <QEasingCurve>
+#include <QEnterEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QScreen>
 #include <QVariantAnimation>
 
 #include "meta_qt/ui/glide.hpp"
+#include "meta_qt/ui/state_fade.hpp"
 
 namespace meta::qt::industrial
 {
@@ -74,6 +77,41 @@ ComboPopup::ComboPopup(const Theme       &theme,
           {
             if (closing_) close();
           });
+
+  // The highlight starts on the current item and glides from item to item
+  // under the pointer rather than jumping.
+  const Metrics &m = theme_->metrics;
+  highlight_y_ = new Glide(m.highlight_move_ms, this);
+  highlight_y_->set_curve(enter_curve());
+  connect(highlight_y_, &Glide::tick, this, [this](qreal) { update(); });
+
+  highlight_ = new StateFade(*this, m.hover_in_ms, m.hover_out_ms);
+  if (current_ >= 0)
+  {
+    highlight_y_->jump(kPopupPadding + current_ * row_height());
+    highlight_->jump(true);
+  }
+}
+
+void ComboPopup::set_hovered(int index)
+{
+  if (index == hovered_) return;
+  const int previous = hovered_;
+  hovered_ = index;
+
+  if (index < 0)
+  {
+    highlight_->set(false);
+    return;
+  }
+
+  // Coming from nowhere, appear in place; between items, glide.
+  const qreal y = kPopupPadding + index * row_height();
+  if (previous < 0 || highlight_->value() <= 0.0)
+    highlight_y_->jump(y);
+  else
+    highlight_y_->to(y);
+  highlight_->set(true);
 }
 
 int ComboPopup::row_height() const { return kRowHeight; }
@@ -124,7 +162,13 @@ void ComboPopup::animate_to(int height)
     animation_->setEndValue(height);
     animation_->setCurrentTime(0);
   }
-  animation_->setDuration(Glide::duration(theme_->metrics.section_ms));
+
+  // A list arrives decelerating and is put away quicker than it came.
+  const bool     opening = height > revealed_;
+  const Metrics &m = theme_->metrics;
+  animation_->setDuration(
+      Glide::duration(opening ? m.section_ms : m.popup_close_ms));
+  animation_->setEasingCurve(opening ? enter_curve() : change_curve());
   animation_->start();
 }
 
@@ -175,6 +219,23 @@ void ComboPopup::paintEvent(QPaintEvent *)
                           t.metrics.radius,
                           t.metrics.radius);
 
+  const qreal lit = highlight_->value();
+  if (lit > 0.0)
+  {
+    const Metrics &m = t.metrics;
+    const QRectF   pill(m.popup_highlight_inset,
+                      highlight_y_->current() + 1.0,
+                      width() - 2.0 * m.popup_highlight_inset,
+                      row_height() - 2.0);
+    QColor         fill = t.section_header;
+    fill.setAlphaF(float(fill.alphaF() * lit));
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(fill);
+    painter.drawRoundedRect(pill,
+                            m.popup_highlight_radius,
+                            m.popup_highlight_radius);
+  }
+
   painter.setFont(ui_font(12));
 
   for (int i = 0; i < items_.size(); ++i)
@@ -184,13 +245,6 @@ void ComboPopup::paintEvent(QPaintEvent *)
                     width() - 2,
                     row_height());
     if (!row.intersects(card)) continue;
-
-    if (i == hovered_)
-    {
-      painter.setPen(Qt::NoPen);
-      painter.setBrush(t.section_header);
-      painter.drawRect(row);
-    }
 
     painter.setPen(i == current_ ? t.accent : t.ink_primary);
     painter.drawText(row.adjusted(10, 0, -10, 0),
@@ -202,12 +256,13 @@ void ComboPopup::paintEvent(QPaintEvent *)
 void ComboPopup::mouseMoveEvent(QMouseEvent *event)
 {
   if (closing_) return;
-  const int index = index_at(event->pos());
-  if (index != hovered_)
-  {
-    hovered_ = index;
-    update();
-  }
+  set_hovered(index_at(event->pos()));
+}
+
+void ComboPopup::leaveEvent(QEvent *event)
+{
+  if (!closing_) set_hovered(-1);
+  QWidget::leaveEvent(event);
 }
 
 void ComboPopup::mousePressEvent(QMouseEvent *event)
@@ -260,13 +315,9 @@ void ComboPopup::keyPressEvent(QKeyEvent *event)
   switch (event->key())
   {
   case Qt::Key_Down:
-    hovered_ = std::min<int>(hovered_ + 1, items_.size() - 1);
-    update();
+    set_hovered(std::min<int>(hovered_ + 1, items_.size() - 1));
     return;
-  case Qt::Key_Up:
-    hovered_ = std::max(hovered_ - 1, 0);
-    update();
-    return;
+  case Qt::Key_Up: set_hovered(std::max(hovered_ - 1, 0)); return;
   case Qt::Key_Return:
   case Qt::Key_Enter:
     close();
@@ -308,11 +359,66 @@ void ComboPopup::hideEvent(QHideEvent *event)
 
 // --- shared field painting
 
+void paint_combo_box(QPainter      &painter,
+                     const Theme   &theme,
+                     const QRect   &field,
+                     const QString &value,
+                     qreal          hover,
+                     qreal          open)
+{
+  const Metrics &m = theme.metrics;
+  hover = std::clamp(hover, 0.0, 1.0);
+  open = std::clamp(open, 0.0, 1.0);
+
+  // An open combo takes the accent border, matching an editing value field.
+  const QColor border = blend(
+      blend(theme.field_border, theme.field_border_hover, hover),
+      theme.accent,
+      open);
+  painter.setPen(QPen(border, 1));
+  painter.setBrush(blend(theme.field, theme.field_hover, hover));
+  painter.drawRoundedRect(QRectF(field).adjusted(0.5, 0.5, -0.5, -0.5),
+                          m.radius,
+                          m.radius);
+
+  painter.setFont(ui_font(12));
+  painter.setPen(theme.ink_primary);
+  painter.drawText(field.adjusted(8, 0, -22, 0),
+                   Qt::AlignLeft | Qt::AlignVCenter,
+                   painter.fontMetrics().elidedText(value,
+                                                    Qt::ElideRight,
+                                                    field.width() - 30));
+
+  // The chevron turns over as the list opens.
+  painter.save();
+  painter.translate(field.right() - m.combo_chevron_inset,
+                    field.center().y() + 0.5);
+  painter.rotate(180.0 * open);
+
+  const qreal  half_w = m.chevron_width / 2.0;
+  const qreal  half_h = m.chevron_height / 2.0;
+  QPainterPath chevron;
+  chevron.moveTo(-half_w, -half_h);
+  chevron.lineTo(0.0, half_h);
+  chevron.lineTo(half_w, -half_h);
+
+  painter.setBrush(Qt::NoBrush);
+  painter.setPen(
+      QPen(blend(theme.ink_icon, theme.ink_primary, std::max(hover, open)),
+           m.chevron_stroke,
+           Qt::SolidLine,
+           Qt::RoundCap,
+           Qt::RoundJoin));
+  painter.drawPath(chevron);
+  painter.restore();
+}
+
 void paint_combo_field(QWidget       &widget,
                        const Theme   &theme,
                        const QString &label,
                        const QString &value,
-                       bool           open,
+                       qreal          hover,
+                       qreal          open,
                        bool           modified,
                        bool           locked)
 {
@@ -340,34 +446,31 @@ void paint_combo_field(QWidget       &widget,
                     m.value_field_height);
 
   painter.setOpacity(locked ? theme.locked_thumb_alpha : 1.0);
-
-  // An open combo takes the accent border, matching an editing value field.
-  painter.setPen(QPen(open ? theme.accent : theme.field_border, 1));
-  painter.setBrush(theme.field);
-  painter.drawRoundedRect(QRectF(field).adjusted(0.5, 0.5, -0.5, -0.5),
-                          m.radius,
-                          m.radius);
-
-  painter.setFont(ui_font(12));
-  painter.setPen(theme.ink_primary);
-  painter.drawText(field.adjusted(8, 0, -22, 0),
-                   Qt::AlignLeft | Qt::AlignVCenter,
-                   painter.fontMetrics().elidedText(value,
-                                                    Qt::ElideRight,
-                                                    field.width() - 30));
-
-  // chevron
-  const QPoint centre(field.right() - 12, field.center().y());
-  QPainterPath chevron;
-  chevron.moveTo(centre.x() - 4, centre.y() - 2);
-  chevron.lineTo(centre.x(), centre.y() + 2);
-  chevron.lineTo(centre.x() + 4, centre.y() - 2);
-
-  painter.setBrush(Qt::NoBrush);
-  painter.setPen(QPen(theme.ink_icon, 1.5));
-  painter.drawPath(chevron);
-
+  paint_combo_box(painter,
+                  theme,
+                  field,
+                  value,
+                  locked ? 0.0 : hover,
+                  locked ? 0.0 : open);
   painter.setOpacity(1.0);
+}
+
+void paint_combo_field(QWidget       &widget,
+                       const Theme   &theme,
+                       const QString &label,
+                       const QString &value,
+                       bool           open,
+                       bool           modified,
+                       bool           locked)
+{
+  paint_combo_field(widget,
+                    theme,
+                    label,
+                    value,
+                    0.0,
+                    open ? 1.0 : 0.0,
+                    modified,
+                    locked);
 }
 
 // --- EnumCombo
@@ -383,6 +486,10 @@ EnumCombo::EnumCombo(Attribute<int>   &attr,
 
   setFixedHeight(theme().metrics.row_height);
   setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+
+  const Metrics &m = theme().metrics;
+  hover_ = new StateFade(*this, m.hover_in_ms, m.hover_out_ms);
+  open_ = new StateFade(*this, m.open_in_ms, m.open_out_ms);
 }
 
 bool EnumCombo::can_render(const Attribute<int> &attr)
@@ -412,9 +519,22 @@ void EnumCombo::paintEvent(QPaintEvent *)
                     theme(),
                     QString::fromStdString(label_),
                     text,
-                    open_,
+                    hover_->value(),
+                    open_->value(),
                     is_modified(),
                     is_locked());
+}
+
+void EnumCombo::enterEvent(QEnterEvent *event)
+{
+  hover_->set(true);
+  Control<int>::enterEvent(event);
+}
+
+void EnumCombo::leaveEvent(QEvent *event)
+{
+  hover_->set(false);
+  Control<int>::leaveEvent(event);
 }
 
 void EnumCombo::mouseReleaseEvent(QMouseEvent *event)
@@ -457,14 +577,14 @@ void EnumCombo::open_popup()
   connect(popup,
           &QObject::destroyed,
           this,
-          [this]()
+          // Guarded: a combo destroyed with its list open deletes the fade
+          // before the list.
+          [fade = QPointer<StateFade>(open_)]()
           {
-            open_ = false;
-            update();
+            if (fade) fade->set(false);
           });
 
-  open_ = true;
-  update();
+  open_->set(true);
 
   const Metrics &m = theme().metrics;
   const int   label_width = int(std::clamp<qreal>(width() * m.label_width_ratio,
@@ -491,6 +611,10 @@ StringCombo::StringCombo(Attribute<std::string> &attr,
 
   setFixedHeight(theme().metrics.row_height);
   setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+
+  const Metrics &m = theme().metrics;
+  hover_ = new StateFade(*this, m.hover_in_ms, m.hover_out_ms);
+  open_ = new StateFade(*this, m.open_in_ms, m.open_out_ms);
 }
 
 bool StringCombo::can_render(const Attribute<std::string> &attr)
@@ -516,9 +640,22 @@ void StringCombo::paintEvent(QPaintEvent *)
                     theme(),
                     QString::fromStdString(label_),
                     QString::fromStdString(value_),
-                    open_,
+                    hover_->value(),
+                    open_->value(),
                     is_modified(),
                     is_locked());
+}
+
+void StringCombo::enterEvent(QEnterEvent *event)
+{
+  hover_->set(true);
+  Control<std::string>::enterEvent(event);
+}
+
+void StringCombo::leaveEvent(QEvent *event)
+{
+  hover_->set(false);
+  Control<std::string>::leaveEvent(event);
 }
 
 void StringCombo::mouseReleaseEvent(QMouseEvent *event)
@@ -559,14 +696,14 @@ void StringCombo::open_popup()
   connect(popup,
           &QObject::destroyed,
           this,
-          [this]()
+          // Guarded: a combo destroyed with its list open deletes the fade
+          // before the list.
+          [fade = QPointer<StateFade>(open_)]()
           {
-            open_ = false;
-            update();
+            if (fade) fade->set(false);
           });
 
-  open_ = true;
-  update();
+  open_->set(true);
 
   const Metrics &m = theme().metrics;
   const int   label_width = int(std::clamp<qreal>(width() * m.label_width_ratio,

@@ -13,7 +13,14 @@
 
 #include "meta_qt/ui/control.hpp"
 
+class QPainter;
 class QVariantAnimation;
+
+namespace meta::qt
+{
+class Glide;
+class StateFade;
+} // namespace meta::qt
 
 namespace meta::qt::industrial
 {
@@ -60,6 +67,7 @@ signals:
 protected:
   void paintEvent(QPaintEvent *event) override;
   void mouseMoveEvent(QMouseEvent *event) override;
+  void leaveEvent(QEvent *event) override;
   void mousePressEvent(QMouseEvent *event) override;
   void mouseReleaseEvent(QMouseEvent *event) override;
   void keyPressEvent(QKeyEvent *event) override;
@@ -71,6 +79,9 @@ private:
   int  row_height() const;
   void animate_to(int height);
 
+  /// Point at `index` (-1 for none). The highlight glides there.
+  void set_hovered(int index);
+
   /// Portion of the fixed-size window currently revealed by the animation.
   QRect card_rect() const;
 
@@ -79,13 +90,38 @@ private:
   int                current_ = -1;
   int                hovered_ = -1;
   QVariantAnimation *animation_ = nullptr;
+  Glide             *highlight_y_ = nullptr; ///< top of the highlighted item
+  StateFade         *highlight_ = nullptr;   ///< highlight opacity
   int                full_height_ = 0;
   int                revealed_ = 0;
   bool               flipped_ = false;
   bool               closing_ = false;
 };
 
-/// Shared closed-state painting for both combo flavours.
+/** @brief The box of a combo: field, value and chevron, without the label.
+ *
+ * `hover` and `open` (each 0..1) lift the field and the chevron's ink, and
+ * lean the border towards the accent and turn the chevron over as the list
+ * opens. Shared by both combo rows and the preset combo.
+ */
+void paint_combo_box(QPainter      &painter,
+                     const Theme   &theme,
+                     const QRect   &field,
+                     const QString &value,
+                     qreal          hover,
+                     qreal          open);
+
+/// Shared painting for both combo flavours: label, then the box.
+void paint_combo_field(QWidget       &widget,
+                       const Theme   &theme,
+                       const QString &label,
+                       const QString &value,
+                       qreal          hover,
+                       qreal          open,
+                       bool           modified,
+                       bool           locked);
+
+/// As above, at rest or fully open.
 void paint_combo_field(QWidget       &widget,
                        const Theme   &theme,
                        const QString &label,
@@ -117,6 +153,8 @@ public:
 
 protected:
   void paintEvent(QPaintEvent *event) override;
+  void enterEvent(QEnterEvent *event) override;
+  void leaveEvent(QEvent *event) override;
   void mouseReleaseEvent(QMouseEvent *event) override;
   void on_state_changed() override { update(); }
 
@@ -126,7 +164,8 @@ private:
   int                                      value_ = 0;
   std::vector<std::pair<int, std::string>> items_;
   std::string                              label_;
-  bool                                     open_ = false;
+  StateFade                               *hover_ = nullptr;
+  StateFade                               *open_ = nullptr;
 };
 
 /** @brief Dropdown for a string attribute carrying allowed_values.
@@ -151,6 +190,8 @@ public:
 
 protected:
   void paintEvent(QPaintEvent *event) override;
+  void enterEvent(QEnterEvent *event) override;
+  void leaveEvent(QEvent *event) override;
   void mouseReleaseEvent(QMouseEvent *event) override;
   void on_state_changed() override { update(); }
 
@@ -160,7 +201,8 @@ private:
   std::string              value_;
   std::vector<std::string> items_;
   std::string              label_;
-  bool                     open_ = false;
+  StateFade               *hover_ = nullptr;
+  StateFade               *open_ = nullptr;
 };
 
 } // namespace meta::qt::industrial
