@@ -82,7 +82,7 @@ ComboPopup::ComboPopup(const Theme       &theme,
   // under the pointer rather than jumping.
   const Metrics &m = theme_->metrics;
   highlight_y_ = new Glide(m.highlight_move_ms, this);
-  highlight_y_->set_curve(change_curve());
+  highlight_y_->set_curve(enter_curve());
   connect(highlight_y_, &Glide::tick, this, [this](qreal) { update(); });
 
   highlight_ = new StateFade(*this, m.hover_in_ms, m.hover_out_ms);

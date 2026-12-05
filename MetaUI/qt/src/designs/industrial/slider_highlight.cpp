@@ -39,7 +39,7 @@ void SliderHighlight::set_hovered(bool hovered)
   if (hovered)
     hover_glide_->to(1.0, metrics_->slider_hover_in_ms, enter_curve());
   else
-    hover_glide_->to(0.0, metrics_->slider_hover_out_ms, change_curve());
+    hover_glide_->to(0.0, metrics_->slider_hover_out_ms, enter_curve());
 }
 
 void SliderHighlight::set_dragged(bool dragged)
@@ -47,7 +47,7 @@ void SliderHighlight::set_dragged(bool dragged)
   if (dragged)
     drag_glide_->to(1.0, metrics_->slider_drag_in_ms, enter_curve());
   else
-    drag_glide_->to(0.0, metrics_->slider_drag_out_ms, change_curve());
+    drag_glide_->to(0.0, metrics_->slider_drag_out_ms, enter_curve());
 }
 
 } // namespace meta::qt::industrial

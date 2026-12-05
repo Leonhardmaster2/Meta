@@ -15,8 +15,9 @@ class Glide;
 /** @brief A 0..1 value that eases in when a state begins and out when it ends:
  * the pointer over a control, a press on it, a list open.
  *
- * In along enter_curve(), out along change_curve(), each with its own
- * duration, so a control wakes up quickly and settles back slowly. Repaints
+ * Both ways along enter_curve(), so the change shows on the first frame, each
+ * with its own duration: a control wakes up at once and settles back a little
+ * slower. Repaints
  * `owner` on every frame. Glide::set_enabled(false) makes both directions land
  * at once.
  */

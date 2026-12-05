@@ -107,27 +107,27 @@ struct Metrics
 
   // --- shared
   int radius = 4;
-  int glide_ms = 260;   ///< value glide; nothing snaps
+  int glide_ms = 150;   ///< value glide; nothing snaps
   int switch_ms = 150;  ///< switch knob slide
   int section_ms = 200; ///< disclosure rotation
 
   // --- slider highlight, in and out. Glide::set_enabled(false) turns these,
   // like every duration above, into a jump.
-  int slider_hover_in_ms = 130;
-  int slider_hover_out_ms = 210;
-  int slider_drag_in_ms = 80;
-  int slider_drag_out_ms = 170;
+  int slider_hover_in_ms = 60;
+  int slider_hover_out_ms = 110;
+  int slider_drag_in_ms = 50;
+  int slider_drag_out_ms = 100;
 
   // --- hover, press and open fades of the combo fields and switches. In
   // faster than out.
-  int hover_in_ms = 130;
-  int hover_out_ms = 210;
-  int press_in_ms = 75;
-  int press_out_ms = 160;
-  int open_in_ms = 220; ///< a combo field taking on its open look
-  int open_out_ms = 180;
-  int popup_close_ms = 130;    ///< a combo list put away; opens in section_ms
-  int highlight_move_ms = 120; ///< a highlight moving from item to item
+  int hover_in_ms = 60;
+  int hover_out_ms = 110;
+  int press_in_ms = 50;
+  int press_out_ms = 100;
+  int open_in_ms = 120; ///< a combo field taking on its open look
+  int open_out_ms = 100;
+  int popup_close_ms = 90;     ///< a combo list put away; opens in section_ms
+  int highlight_move_ms = 70;  ///< a highlight moving from item to item
 
   // --- chevron on a combo field
   qreal chevron_width = 8.0;

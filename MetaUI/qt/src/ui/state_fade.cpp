@@ -29,7 +29,7 @@ void StateFade::set(bool on)
   if (on)
     glide_->to(1.0, in_ms_, enter_curve());
   else
-    glide_->to(0.0, out_ms_, change_curve());
+    glide_->to(0.0, out_ms_, enter_curve());
 }
 
 void StateFade::jump(bool on) { glide_->jump(on ? 1.0 : 0.0); }
