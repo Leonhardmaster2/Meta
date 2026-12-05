@@ -10,14 +10,15 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QVBoxLayout>
-#include <QVariantAnimation>
 
 #include "meta/logger.hpp"
 
 #include "meta_qt/container_group_widget.hpp"
 #include "meta_qt/container_widget.hpp"
 #include "meta_qt/ui/glide.hpp"
+#include "meta_qt/ui/state_fade.hpp"
 #include "meta_qt/ui/theme.hpp"
+#include "meta_qt/widgets/page_crossfade.hpp"
 
 namespace meta::qt
 {
@@ -28,9 +29,11 @@ namespace
 /** @brief The group switch drawn in a design's own colours.
  *
  * A rounded track with one equal segment per container and a highlight that
- * slides to the chosen one. Replaces QTabWidget's tabs for designs with their
- * own chrome: native tabs sit on the panel like a foreign widget (square, with
- * a pane frame around the cards), while this reads as part of the panel.
+ * is thrown to the chosen one, a little past and back. Under the pointer a
+ * fainter highlight glides from segment to segment. Replaces QTabWidget's tabs
+ * for designs with their own chrome: native tabs sit on the panel like a
+ * foreign widget (square, with a pane frame around the cards), while this reads
+ * as part of the panel.
  */
 class SegmentedTabs final : public QWidget
 {
@@ -41,20 +44,29 @@ public:
     this->setAttribute(Qt::WA_Hover);
     this->setMouseTracking(true);
     this->setCursor(Qt::PointingHandCursor);
-    this->setFixedHeight(34);
+    this->setFixedHeight(theme.metrics.group_switch_height);
     this->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
-    this->slide = new QVariantAnimation(this);
-    this->slide->setDuration(200);
-    this->slide->setEasingCurve(QEasingCurve::OutCubic);
+    const Metrics &m = theme.metrics;
+    this->slide = new Glide(m.group_switch_ms, this);
+    this->slide->set_curve(spring_curve());
     QObject::connect(this->slide,
-                     &QVariantAnimation::valueChanged,
+                     &Glide::tick,
                      this,
-                     [this](const QVariant &v)
+                     [this](qreal v)
                      {
-                       this->position = v.toReal();
+                       this->position = v;
                        this->update();
                      });
+
+    this->hover_at = new Glide(m.highlight_move_ms, this);
+    this->hover_at->set_curve(enter_curve());
+    QObject::connect(this->hover_at,
+                     &Glide::tick,
+                     this,
+                     [this](qreal) { this->update(); });
+
+    this->hover = new StateFade(*this, m.hover_in_ms, m.hover_out_ms);
   }
 
   void    add(const QString &label) { this->labels.push_back(label); }
@@ -65,16 +77,10 @@ public:
   {
     if (index < 0 || index >= this->count()) return;
     this->current = index;
-    this->slide->stop();
-    if (!animate || !this->isVisible() || !Glide::enabled())
-    {
-      this->position = index;
-      this->update();
-      return;
-    }
-    this->slide->setStartValue(this->position);
-    this->slide->setEndValue(qreal(index));
-    this->slide->start();
+    if (!animate || !this->isVisible())
+      this->slide->jump(qreal(index));
+    else
+      this->slide->to(qreal(index));
   }
 
   std::function<void(int)> on_selected;
@@ -85,8 +91,9 @@ protected:
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
 
-    const QRectF track = QRectF(this->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    const qreal  r = 9.0;
+    const Metrics &m = this->theme.metrics;
+    const QRectF   track = QRectF(this->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    const qreal    r = m.group_switch_radius;
 
     p.setPen(QPen(this->theme.rail_well_border, 1));
     p.setBrush(this->theme.rail_well);
@@ -94,27 +101,30 @@ protected:
 
     if (this->labels.empty()) return;
 
-    const qreal inset = 3.0;
-    const qreal w = (track.width() - 2 * inset) / this->count();
+    const qreal  inset = m.group_switch_inset;
+    const qreal  w = this->segment_width();
+    const QRectF first = this->segment(0, w, inset);
 
-    // hover, then the sliding highlight
-    if (this->hovered >= 0 && this->hovered != this->current)
+    // hover, then the highlight
+    const qreal lit = this->hover->value();
+    if (lit > 0.0)
     {
-      QColor hover = this->theme.section_surface;
-      hover.setAlphaF(0.35);
+      QColor plate = this->theme.section_surface;
+      plate.setAlphaF(float(this->theme.group_switch_hover_alpha * lit));
       p.setPen(Qt::NoPen);
-      p.setBrush(hover);
-      p.drawRoundedRect(this->segment(this->hovered, w, inset),
+      p.setBrush(plate);
+      p.drawRoundedRect(first.translated(this->hover_at->current() * w, 0.0),
                         r - inset,
                         r - inset);
     }
 
     {
-      const QRectF a = this->segment(0, w, inset);
-      const QRectF knob(a.left() + this->position * w,
-                        a.top(),
-                        a.width(),
-                        a.height());
+      // The spring may carry it past the last segment, as far as the inset.
+      const qreal  slack = inset / w;
+      const qreal  at = std::clamp(this->position,
+                                  -slack,
+                                  qreal(this->count() - 1) + slack);
+      const QRectF knob = first.translated(at * w, 0.0);
       p.setPen(QPen(this->theme.field_border, 1));
       p.setBrush(this->theme.section_surface);
       p.drawRoundedRect(knob.adjusted(0.5, 0.5, -0.5, -0.5),
@@ -126,14 +136,13 @@ protected:
     for (int i = 0; i < this->count(); ++i)
     {
       const QRectF cell = this->segment(i, w, inset);
-      // ink follows the highlight as it passes, rather than switching at once
-      const qreal on = std::clamp(1.0 - std::abs(this->position - i), 0.0, 1.0);
-      const QColor dim = i == this->hovered ? this->theme.ink_primary
-                                            : this->theme.ink_dim;
-      p.setPen(QColor::fromRgbF(
-          dim.redF() + (this->theme.ink_primary.redF() - dim.redF()) * on,
-          dim.greenF() + (this->theme.ink_primary.greenF() - dim.greenF()) * on,
-          dim.blueF() + (this->theme.ink_primary.blueF() - dim.blueF()) * on));
+      // ink follows both highlights as they pass, rather than switching at
+      // once
+      const auto closeness = [i](qreal at)
+      { return std::clamp(1.0 - std::abs(at - i), 0.0, 1.0); };
+      const qreal on = std::max(closeness(this->position),
+                                lit * closeness(this->hover_at->current()));
+      p.setPen(blend(this->theme.ink_dim, this->theme.ink_primary, on));
       const QString text = p.fontMetrics().elidedText(this->labels[i],
                                                       Qt::ElideRight,
                                                       int(cell.width() - 10));
@@ -143,18 +152,12 @@ protected:
 
   void mouseMoveEvent(QMouseEvent *event) override
   {
-    const int index = this->index_at(event->position());
-    if (index != this->hovered)
-    {
-      this->hovered = index;
-      this->update();
-    }
+    this->set_hovered(this->index_at(event->position()));
   }
 
   void leaveEvent(QEvent *event) override
   {
-    this->hovered = -1;
-    this->update();
+    this->set_hovered(-1);
     QWidget::leaveEvent(event);
   }
 
@@ -165,10 +168,38 @@ protected:
         index == this->current)
       return;
     this->set_current(index, true);
+    this->set_hovered(index);
     if (this->on_selected) this->on_selected(index);
   }
 
 private:
+  /// The chosen segment needs no hover; elsewhere the hover glides between
+  /// segments, or appears in place when it comes from outside.
+  void set_hovered(int index)
+  {
+    if (index == this->hovered) return;
+    const int previous = this->hovered;
+    this->hovered = index;
+
+    if (index < 0 || index == this->current)
+    {
+      this->hover->set(false);
+      return;
+    }
+    if (previous < 0 || previous == this->current ||
+        this->hover->value() <= 0.0)
+      this->hover_at->jump(qreal(index));
+    else
+      this->hover_at->to(qreal(index));
+    this->hover->set(true);
+  }
+
+  qreal segment_width() const
+  {
+    const qreal inset = this->theme.metrics.group_switch_inset;
+    return (this->width() - 1.0 - 2 * inset) / this->count();
+  }
+
   QRectF segment(int i, qreal w, qreal inset) const
   {
     return QRectF(inset + i * w, inset, w, this->height() - 2 * inset);
@@ -177,8 +208,8 @@ private:
   int index_at(const QPointF &pos) const
   {
     if (this->labels.empty()) return -1;
-    const qreal w = (this->width() - 6.0) / this->count();
-    const int   i = int(std::floor((pos.x() - 3.0) / w));
+    const qreal inset = this->theme.metrics.group_switch_inset;
+    const int   i = int(std::floor((pos.x() - inset) / this->segment_width()));
     return (i >= 0 && i < this->count()) ? i : -1;
   }
 
@@ -187,7 +218,9 @@ private:
   int                  current = 0;
   int                  hovered = -1;
   qreal                position = 0.0;
-  QVariantAnimation   *slide = nullptr;
+  Glide               *slide = nullptr;
+  Glide               *hover_at = nullptr; ///< segment under the hover
+  StateFade           *hover = nullptr;
 };
 
 } // namespace
@@ -207,13 +240,18 @@ ContainerGroupWidget::ContainerGroupWidget(meta::ContainerGroup  &group,
   if (options.group_switch_mode == GroupSwitchMode::Tabs &&
       options.design != "stock" && options.row_context.theme)
   {
+    const Metrics &m = options.row_context.theme->metrics;
     root->setContentsMargins(0, 0, 0, 0);
-    root->setSpacing(10);
+    root->setSpacing(m.section_card_gap);
 
     auto *bar = new SegmentedTabs(*options.row_context.theme, this);
     this->segments = bar;
     auto *bar_row = new QHBoxLayout();
-    bar_row->setContentsMargins(14, 4, 14, 0); // aligned with the section cards
+    // aligned with the section cards
+    bar_row->setContentsMargins(m.section_card_margin,
+                                m.group_switch_margin_top,
+                                m.section_card_margin,
+                                0);
     bar_row->addWidget(bar);
     root->addLayout(bar_row);
 
@@ -234,7 +272,10 @@ ContainerGroupWidget::ContainerGroupWidget(meta::ContainerGroup  &group,
       Logger::log()->trace("ContainerGroupWidget: switching to '{}'",
                            new_current);
       this->group.set_current(new_current);
-      this->stacked->setCurrentIndex(index);
+      PageCrossfade::switch_page(
+          this->stacked,
+          index,
+          this->options.row_context.theme->metrics.page_fade_ms);
       Q_EMIT current_container_changed(new_current);
     };
   }
@@ -386,7 +427,10 @@ void ContainerGroupWidget::sync_stack()
       if (bar->text(i).toStdString() == *current_name)
       {
         bar->set_current(i, true);
-        stacked->setCurrentIndex(i);
+        PageCrossfade::switch_page(
+            stacked,
+            i,
+            options.row_context.theme->metrics.page_fade_ms);
         return;
       }
 
