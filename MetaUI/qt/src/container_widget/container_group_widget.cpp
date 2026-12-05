@@ -60,7 +60,7 @@ public:
                      });
 
     this->hover_at = new Glide(m.highlight_move_ms, this);
-    this->hover_at->set_curve(change_curve());
+    this->hover_at->set_curve(enter_curve());
     QObject::connect(this->hover_at,
                      &Glide::tick,
                      this,

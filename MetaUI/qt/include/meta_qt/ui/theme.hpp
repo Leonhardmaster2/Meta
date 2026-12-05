@@ -109,7 +109,7 @@ struct Metrics
   int radius = 4;
   int glide_ms = 150;   ///< value glide; nothing snaps
   int switch_ms = 150;  ///< switch knob slide
-  int section_ms = 200; ///< disclosure rotation
+  int section_ms = 140; ///< disclosure rotation
 
   // --- slider highlight, in and out. Glide::set_enabled(false) turns these,
   // like every duration above, into a jump.
@@ -128,7 +128,7 @@ struct Metrics
   int open_out_ms = 100;
   int popup_close_ms = 90;     ///< a combo list put away; opens in section_ms
   int highlight_move_ms = 70;  ///< a highlight moving from item to item
-  int page_fade_ms = 160;      ///< group pages crossfading
+  int page_fade_ms = 110;      ///< group pages crossfading
 
   // --- chevrons, on combo fields and section headers
   qreal chevron_width = 8.0;
@@ -154,7 +154,7 @@ struct Metrics
   int group_switch_radius = 9;
   int group_switch_inset = 3; ///< highlight from the edge of the track
   int group_switch_margin_top = 4;
-  int group_switch_ms = 200; ///< highlight travel
+  int group_switch_ms = 100; ///< highlight travel
 };
 
 /** @brief A complete colourway plus geometry.
