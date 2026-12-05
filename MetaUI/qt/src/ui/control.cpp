@@ -4,6 +4,7 @@
 #include "meta_qt/ui/control.hpp"
 
 #include <QFontMetrics>
+#include <QKeyEvent>
 #include <QWheelEvent>
 
 namespace meta::qt
@@ -67,6 +68,29 @@ QString ControlBase::elide_label(const QString &text,
 }
 
 void ControlBase::handle_wheel(QWheelEvent *event) { event->ignore(); }
+
+bool ControlBase::handle_step(int, Qt::KeyboardModifiers) { return false; }
+
+bool ControlBase::handle_activate() { return false; }
+
+void ControlBase::keyPressEvent(QKeyEvent *event)
+{
+  const int  key = event->key();
+  const bool step = key == Qt::Key_Left || key == Qt::Key_Right;
+  const bool activate = key == Qt::Key_Return || key == Qt::Key_Enter ||
+                        key == Qt::Key_F2;
+
+  if (!locked_ && ((step && handle_step(key == Qt::Key_Right ? 1 : -1,
+                                        event->modifiers())) ||
+                   (activate && handle_activate())))
+  {
+    event->accept();
+    return;
+  }
+
+  // Not ours: leave it unaccepted so it travels on up to the host.
+  QWidget::keyPressEvent(event);
+}
 
 void ControlBase::wheelEvent(QWheelEvent *event)
 {

@@ -144,15 +144,15 @@ Theme Theme::from_palette(const QPalette &palette, const std::string &name)
   t.page = window;
   t.bar = is_dark ? sink(window, 0.06) : lift(window, 0.06);
 
-  // A clear step off the page. On dark themes we lift the card above the
-  // background; on light themes we sink it (or lift towards pure white).
-  t.section_surface = is_dark ? lift(window, 0.15) : sink(window, 0.06);
+  // A small step off the page; the rounded card does the rest. On dark themes
+  // we lift the card above the background; on light themes we sink it.
+  t.section_surface = is_dark ? lift(window, 0.035) : sink(window, 0.06);
 
   // The header shares the card surface so a section reads as one block rather
   // than a bar with a differently coloured body under it. Hover and press are
   // small steps off that, not a different colour.
   t.section_header = t.section_surface;
-  t.section_header_hover = is_dark ? lift(t.section_surface, 0.06)
+  t.section_header_hover = is_dark ? lift(t.section_surface, 0.045)
                                    : sink(t.section_surface, 0.04);
   t.section_header_press = is_dark ? sink(t.section_surface, 0.04)
                                    : lift(t.section_surface, 0.04);
@@ -165,7 +165,7 @@ Theme Theme::from_palette(const QPalette &palette, const std::string &name)
   // --- hairlines and bevels
   t.bevel_top = is_dark ? lift(window, 0.12) : sink(window, 0.08);
   t.bevel_bottom = is_dark ? sink(window, 0.10) : lift(window, 0.08);
-  t.hairline = is_dark ? sink(window, 0.40) : lift(window, 0.30);
+  t.hairline = is_dark ? sink(window, 0.22) : lift(window, 0.30);
   t.rail_well_border = is_dark ? sink(window, 0.50) : lift(window, 0.40);
   t.field_border = mid;
   t.field_border_hover = is_dark ? lift(mid, 0.15) : sink(mid, 0.15);

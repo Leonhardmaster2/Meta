@@ -8,6 +8,7 @@
 #include <limits>
 
 #include <QEnterEvent>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
@@ -114,7 +115,8 @@ IntSlider::IntSlider(Attribute<int>   &attr,
   field_ = new QLineEdit(this);
   field_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
   field_->setFrame(false);
-  field_->setFont(mono_font(13));
+  field_->setFont(mono_font(theme().metrics.value_font_size));
+  field_->setFocusPolicy(Qt::ClickFocus); // Tab walks the rows, not the fields
   field_->installEventFilter(this);
 
   // At rest the value is part of the rail: a press on it grabs the value like
@@ -230,7 +232,7 @@ void IntSlider::resizeEvent(QResizeEvent *event)
 
   field_->setGeometry(
       SliderGeometry::compute(theme(), width(), height(), norm_).field);
-  field_->setFont(fitted_field_font(field_->text(), field_->width()));
+  field_->setFont(fitted_field_font(theme(), field_->text(), field_->width()));
 
   QWidget::resizeEvent(event);
 }
@@ -269,6 +271,8 @@ void IntSlider::mousePressEvent(QMouseEvent *event)
   begin_edit();
 
   drag_origin_x_ = event->pos().x();
+  drag_press_x_ = drag_origin_x_;
+  drag_gear_ = event->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier);
   value_at_press_ = value_;
   norm_at_press_ = norm_;
 
@@ -306,6 +310,8 @@ void IntSlider::mouseMoveEvent(QMouseEvent *event)
 {
   if (!dragging_) return;
 
+  regear(event->pos().x(), event->modifiers());
+
   if (unbounded_)
   {
     drag_by(event->pos().x(), event->modifiers());
@@ -319,6 +325,7 @@ void IntSlider::mouseReleaseEvent(QMouseEvent *event)
 {
   if (!dragging_) return;
 
+  regear(event->pos().x(), event->modifiers());
   dragging_ = false;
   if (highlight_) highlight_->set_dragged(false);
 
@@ -399,17 +406,38 @@ void IntSlider::handle_wheel(QWheelEvent *event)
     return;
   }
 
+  handle_step(steps, event->modifiers());
+  event->accept();
+}
+
+bool IntSlider::handle_step(int steps, Qt::KeyboardModifiers modifiers)
+{
   long long step_mult = 1;
-  if (event->modifiers() & Qt::ShiftModifier)
+  if (modifiers & Qt::ShiftModifier)
     step_mult = static_cast<long long>(kFineMultiplier);
 
-  // One notch is one unit, which is what an integer control should do
+  // One step is one unit, which is what an integer control should do
   // regardless of how wide its range happens to be. Widened to 64 bits before
   // the clamp because a Seed sits in [0, INT_MAX] and value_ + steps would
   // otherwise overflow at the top of it.
   const long long stepped = static_cast<long long>(value_) + steps * step_mult;
   commit_value(int(std::clamp<long long>(stepped, min_, max_)));
-  event->accept();
+  return true;
+}
+
+bool IntSlider::handle_activate()
+{
+  // Enter opens the value for typing, and while typing it is done with it:
+  // the row takes the focus back, so Left and Right go on working.
+  if (field_->hasFocus())
+  {
+    setFocus(Qt::OtherFocusReason);
+    return true;
+  }
+
+  field_->setFocus(Qt::OtherFocusReason);
+  field_->selectAll();
+  return true;
 }
 
 void IntSlider::on_state_changed()
@@ -420,6 +448,16 @@ void IntSlider::on_state_changed()
 
 bool IntSlider::eventFilter(QObject *watched, QEvent *event)
 {
+  if (watched == field_ && event->type() == QEvent::KeyPress &&
+      static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape)
+  {
+    // Escape drops what was typed: the row takes the focus back without the
+    // field committing on its way out.
+    const QSignalBlocker blocker(field_);
+    setFocus(Qt::OtherFocusReason);
+    return true;
+  }
+
   if (watched == field_ &&
       (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut))
   {
@@ -458,6 +496,21 @@ void IntSlider::set_from_position(int x, Qt::KeyboardModifiers modifiers)
   apply_value(from_norm(t), false);
 }
 
+void IntSlider::regear(int x, Qt::KeyboardModifiers modifiers)
+{
+  const Qt::KeyboardModifiers gear = modifiers &
+                                     (Qt::ShiftModifier | Qt::ControlModifier);
+  if (gear == drag_gear_) return;
+
+  // The drag changes speed here, so it is measured again from where the value
+  // now stands. Otherwise the distance already dragged is re-read at the new
+  // speed and the value leaps, usually to the end of the rail.
+  drag_gear_ = gear;
+  drag_origin_x_ = x;
+  value_at_press_ = value_;
+  norm_at_press_ = norm_;
+}
+
 void IntSlider::drag_by(int x, Qt::KeyboardModifiers modifiers)
 {
   const int dx = x - drag_origin_x_;
@@ -478,7 +531,9 @@ void IntSlider::drag_by(int x, Qt::KeyboardModifiers modifiers)
                                                    norm_);
   const int            travel = std::max(1, g.rail.width() - g.thumb.width());
 
-  norm_ = std::clamp(kRestNorm + qreal(dx) / qreal(travel), 0.0, 1.0);
+  norm_ = std::clamp(kRestNorm + qreal(x - drag_press_x_) / qreal(travel),
+                     0.0,
+                     1.0);
   glide_->jump(norm_); // no easing under the cursor, and cancels any recentre
 
   // Whole steps only, measured from the value at the press rather than
@@ -541,7 +596,7 @@ void IntSlider::refresh_field(bool force)
 
   const QSignalBlocker blocker(field_);
   field_->setText(QString::number(value_));
-  field_->setFont(fitted_field_font(field_->text(), field_->width()));
+  field_->setFont(fitted_field_font(theme(), field_->text(), field_->width()));
 }
 
 void IntSlider::restyle_field(bool editing)

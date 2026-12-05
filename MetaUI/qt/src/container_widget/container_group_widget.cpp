@@ -6,6 +6,7 @@
 #include <functional>
 
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -44,6 +45,7 @@ public:
     this->setAttribute(Qt::WA_Hover);
     this->setMouseTracking(true);
     this->setCursor(Qt::PointingHandCursor);
+    this->setFocusPolicy(Qt::TabFocus);
     this->setFixedHeight(theme.metrics.group_switch_height);
     this->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
@@ -170,6 +172,27 @@ protected:
     this->set_current(index, true);
     this->set_hovered(index);
     if (this->on_selected) this->on_selected(index);
+  }
+
+  /// Left and Right take the neighboring page; held at either end.
+  void keyPressEvent(QKeyEvent *event) override
+  {
+    const int key = event->key();
+    if ((key != Qt::Key_Left && key != Qt::Key_Right) || this->labels.empty())
+    {
+      QWidget::keyPressEvent(event);
+      return;
+    }
+
+    const int next = std::clamp(this->current + (key == Qt::Key_Right ? 1 : -1),
+                                0,
+                                this->count() - 1);
+    if (next != this->current)
+    {
+      this->set_current(next, true);
+      if (this->on_selected) this->on_selected(next);
+    }
+    event->accept();
   }
 
 private:

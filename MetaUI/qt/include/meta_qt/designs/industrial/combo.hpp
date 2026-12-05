@@ -156,10 +156,15 @@ protected:
   void enterEvent(QEnterEvent *event) override;
   void leaveEvent(QEvent *event) override;
   void mouseReleaseEvent(QMouseEvent *event) override;
+  void keyPressEvent(QKeyEvent *event) override;
   void on_state_changed() override { update(); }
+  bool handle_step(int steps, Qt::KeyboardModifiers modifiers) override;
+  bool handle_activate() override;
 
 private:
   void open_popup();
+  int  current_index() const;
+  void select(int index); ///< take item `index` as one complete edit
 
   int                                      value_ = 0;
   std::vector<std::pair<int, std::string>> items_;
@@ -193,10 +198,15 @@ protected:
   void enterEvent(QEnterEvent *event) override;
   void leaveEvent(QEvent *event) override;
   void mouseReleaseEvent(QMouseEvent *event) override;
+  void keyPressEvent(QKeyEvent *event) override;
   void on_state_changed() override { update(); }
+  bool handle_step(int steps, Qt::KeyboardModifiers modifiers) override;
+  bool handle_activate() override;
 
 private:
   void open_popup();
+  int  current_index() const;
+  void select(int index); ///< take item `index` as one complete edit
 
   std::string              value_;
   std::vector<std::string> items_;

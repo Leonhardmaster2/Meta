@@ -16,6 +16,9 @@ LinkedSliders::LinkedSliders(Attribute<glm::vec2> &attr,
       axes_theme_(theme()),
       state_(&attr.state())
 {
+  // The two axes inside take the keyboard; the frame around them does not.
+  setFocusPolicy(Qt::NoFocus);
+
   if (auto *flag = state_->try_value<bool>(meta::keys::state::locked_xy))
     linked_ = *flag;
   axes_theme_.metrics.label_min_width = 18;

@@ -434,9 +434,11 @@ QString slider_value_stylesheet(const Theme &theme,
       .arg(m.value_field_padding);
 }
 
-QFont fitted_field_font(const QString &text, int field_width)
+QFont fitted_field_font(const Theme   &theme,
+                        const QString &text,
+                        int            field_width)
 {
-  QFont font = mono_font(13);
+  QFont font = mono_font(theme.metrics.value_font_size);
 
   // the border and padding-right of field_stylesheet, and a pixel of air
   const int room = field_width - 7;

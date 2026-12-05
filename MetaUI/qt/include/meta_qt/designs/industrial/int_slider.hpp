@@ -61,6 +61,8 @@ protected:
   void enterEvent(QEnterEvent *event) override;
   void leaveEvent(QEvent *event) override;
   void handle_wheel(QWheelEvent *event) override;
+  bool handle_step(int steps, Qt::KeyboardModifiers modifiers) override;
+  bool handle_activate() override;
   void on_state_changed() override;
   bool eventFilter(QObject *watched, QEvent *event) override;
 
@@ -73,6 +75,9 @@ private:
   void apply_value(int value, bool glide);
   void refresh_field(bool force = false);
   void restyle_field(bool editing = false);
+
+  /// Measure a drag again from `x` when Shift or Ctrl changes part-way.
+  void regear(int x, Qt::KeyboardModifiers modifiers);
 
   /** @brief Advance an unbounded drag to cursor position `x`.
    *
@@ -111,9 +116,11 @@ private:
   SliderHighlight *highlight_ = nullptr; ///< pointer and drag, eased
 
   // --- drag reference, meaningful while dragging_
-  int   drag_origin_x_ = 0;
-  int   value_at_press_ = 0;
-  qreal norm_at_press_ = 0.0;
+  int                   drag_press_x_ = 0; ///< where the button went down
+  Qt::KeyboardModifiers drag_gear_;        ///< Shift and Ctrl as measured
+  int                   drag_origin_x_ = 0;
+  int                   value_at_press_ = 0;
+  qreal                 norm_at_press_ = 0.0;
 
   // --- the last press, for the double-click that may follow it
   bool press_on_value_ = false; ///< landed on the value_zone()

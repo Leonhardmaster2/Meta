@@ -10,8 +10,10 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 #include <QEnterEvent>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QLinearGradient>
 #include <QMouseEvent>
@@ -111,8 +113,9 @@ ParamSlider::ParamSlider(Attribute<float> &attr,
 
             // Unbounded: the glide carries the thumb home after a drag and
             // does nothing else. Deriving the value from the thumb here would
-            // drag it back towards the centre along with the thumb.
-            if (!unbounded_)
+            // drag it back towards the centre along with the thumb. Nor when
+            // the rail is following a value that is already seated.
+            if (!unbounded_ && !value_leads_)
             {
               value_ = from_norm(t);
               refresh_field();
@@ -137,9 +140,14 @@ ParamSlider::ParamSlider(Attribute<float> &attr,
             // user has already let go of.
             if (unbounded_) return;
 
-            value_ = from_norm(t);
-            refresh_field();
-            notify_value_changed();
+            // A value seated by commit_value() was published then; the rail
+            // has only caught up with it.
+            if (!std::exchange(value_leads_, false))
+            {
+              value_ = from_norm(t);
+              refresh_field();
+              notify_value_changed();
+            }
             end_edit();
           });
   {
@@ -150,7 +158,8 @@ ParamSlider::ParamSlider(Attribute<float> &attr,
   field_ = new QLineEdit(this);
   field_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
   field_->setFrame(false);
-  field_->setFont(mono_font(13));
+  field_->setFont(mono_font(theme().metrics.value_font_size));
+  field_->setFocusPolicy(Qt::ClickFocus); // Tab walks the rows, not the fields
   field_->installEventFilter(this);
 
   // At rest the value is part of the rail: a press on it grabs the value like
@@ -305,7 +314,7 @@ void ParamSlider::resizeEvent(QResizeEvent *event)
 
   field_->setGeometry(
       SliderGeometry::compute(theme(), width(), height(), norm_).field);
-  field_->setFont(fitted_field_font(field_->text(), field_->width()));
+  field_->setFont(fitted_field_font(theme(), field_->text(), field_->width()));
 
   QWidget::resizeEvent(event);
 }
@@ -346,6 +355,8 @@ void ParamSlider::mousePressEvent(QMouseEvent *event)
   begin_edit();
 
   drag_origin_x_ = event->pos().x();
+  drag_press_x_ = drag_origin_x_;
+  drag_gear_ = event->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier);
   value_at_press_ = value_;
   norm_at_press_ = norm_;
 
@@ -383,6 +394,8 @@ void ParamSlider::mouseMoveEvent(QMouseEvent *event)
 {
   if (!dragging_) return;
 
+  regear(event->pos().x(), event->modifiers());
+
   if (unbounded_)
   {
     drag_by(event->pos().x(), event->modifiers());
@@ -396,6 +409,7 @@ void ParamSlider::mouseReleaseEvent(QMouseEvent *event)
 {
   if (!dragging_) return;
 
+  regear(event->pos().x(), event->modifiers());
   dragging_ = false;
   if (highlight_) highlight_->set_dragged(false);
 
@@ -476,37 +490,53 @@ void ParamSlider::handle_wheel(QWheelEvent *event)
     return;
   }
 
+  handle_step(steps, event->modifiers());
+  event->accept();
+}
+
+bool ParamSlider::handle_step(int steps, Qt::KeyboardModifiers modifiers)
+{
+  // One wheel notch and one press of Left or Right are the same step.
   qreal scale = 1.0;
-  if (event->modifiers() & Qt::ControlModifier)
+  if (modifiers & Qt::ControlModifier)
     scale /= kFineMultiplier;
-  else if (event->modifiers() & Qt::ShiftModifier)
+  else if (modifiers & Qt::ShiftModifier)
     scale *= kFineMultiplier;
 
   if (unbounded_)
   {
-    // One unit per notch. A percentage of the rail is the wrong measure when
+    // One unit per step. A percentage of the rail is the wrong measure when
     // the rail represents no span, and it is what stock does here too.
     commit_value(value_ + float(steps * scale));
-    event->accept();
-    return;
+    return true;
   }
 
   if (step_ > 0.f)
   {
-    const float target = std::clamp(value_ + float(steps * step_ * scale),
-                                    min_,
-                                    max_);
-    begin_edit();
-    commit_value(target);
-    glide_->jump(unbounded_ ? kRestNorm : to_norm(target));
-    event->accept();
-    return;
+    commit_value(std::clamp(value_ + float(steps * step_ * scale), min_, max_));
+    return true;
   }
 
-  // One notch moves 1% of the rail, which stays sane under a log mapping.
+  // One step moves 1% of the rail, which stays sane under a log mapping.
+  value_leads_ = false;
   begin_edit();
   glide_->to(std::clamp(norm_ + steps * 0.01 * scale, 0.0, 1.0));
-  event->accept();
+  return true;
+}
+
+bool ParamSlider::handle_activate()
+{
+  // Enter opens the value for typing, and while typing it is done with it:
+  // the row takes the focus back, so Left and Right go on working.
+  if (field_->hasFocus())
+  {
+    setFocus(Qt::OtherFocusReason);
+    return true;
+  }
+
+  field_->setFocus(Qt::OtherFocusReason);
+  field_->selectAll();
+  return true;
 }
 
 void ParamSlider::on_state_changed()
@@ -519,6 +549,16 @@ void ParamSlider::on_state_changed()
 
 bool ParamSlider::eventFilter(QObject *watched, QEvent *event)
 {
+  if (watched == field_ && event->type() == QEvent::KeyPress &&
+      static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape)
+  {
+    // Escape drops what was typed: the row takes the focus back without the
+    // field committing on its way out.
+    const QSignalBlocker blocker(field_);
+    setFocus(Qt::OtherFocusReason);
+    return true;
+  }
+
   if (watched == field_ &&
       (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut))
   {
@@ -571,6 +611,21 @@ void ParamSlider::set_from_position(int x, Qt::KeyboardModifiers modifiers)
   apply_norm(t);
 }
 
+void ParamSlider::regear(int x, Qt::KeyboardModifiers modifiers)
+{
+  const Qt::KeyboardModifiers gear = modifiers &
+                                     (Qt::ShiftModifier | Qt::ControlModifier);
+  if (gear == drag_gear_) return;
+
+  // The drag changes speed here, so it is measured again from where the value
+  // now stands. Otherwise the distance already dragged is re-read at the new
+  // speed and the value leaps, usually to the end of the rail.
+  drag_gear_ = gear;
+  drag_origin_x_ = x;
+  value_at_press_ = value_;
+  norm_at_press_ = norm_;
+}
+
 void ParamSlider::apply_norm(qreal t)
 {
   // A drag tracks the cursor directly; gliding here would lag the pointer.
@@ -602,7 +657,9 @@ void ParamSlider::drag_by(int x, Qt::KeyboardModifiers modifiers)
                                                    norm_);
   const int            travel = std::max(1, g.rail.width() - g.thumb.width());
 
-  norm_ = std::clamp(kRestNorm + qreal(dx) / qreal(travel), 0.0, 1.0);
+  norm_ = std::clamp(kRestNorm + qreal(x - drag_press_x_) / qreal(travel),
+                     0.0,
+                     1.0);
   glide_->jump(norm_); // no easing under the cursor, and cancels any recentre
 
   // Measured from the value at the press rather than accumulated per event, so
@@ -633,18 +690,29 @@ void ParamSlider::commit_value(float value)
 
   begin_edit();
 
-  if (!unbounded_)
-  {
-    // Typed numbers are authoritative, even where normalising a wide range
-    // cannot represent all their digits. Position the rail, then seat the
-    // value.
-    glide_->jump(to_norm(clamped));
-  }
-
+  // Typed numbers are authoritative, even where normalising a wide range
+  // cannot represent all their digits. Seat the value, then bring the rail to
+  // it.
   value_ = clamped;
   refresh_field(true);
   update();
   notify_value_changed();
+
+  if (unbounded_)
+  {
+    end_edit();
+    return;
+  }
+
+  value_leads_ = true;
+  if (isVisible())
+  {
+    glide_->to(to_norm(clamped)); // ends the edit when it lands
+    return;
+  }
+
+  glide_->jump(to_norm(clamped));
+  value_leads_ = false;
   end_edit();
 }
 
@@ -673,7 +741,7 @@ void ParamSlider::refresh_field(bool force)
 
   const QSignalBlocker blocker(field_);
   field_->setText(format_value(value_));
-  field_->setFont(fitted_field_font(field_->text(), field_->width()));
+  field_->setFont(fitted_field_font(theme(), field_->text(), field_->width()));
 }
 
 void ParamSlider::restyle_field(bool editing)

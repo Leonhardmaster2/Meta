@@ -10,6 +10,7 @@
 
 #include "meta_qt/ui/theme.hpp"
 
+class QKeyEvent;
 class QWheelEvent;
 
 namespace meta::qt
@@ -99,6 +100,20 @@ protected:
   virtual void handle_wheel(QWheelEvent *event);
 
   void wheelEvent(QWheelEvent *event) final;
+
+  /** @brief Left (-1) or Right (+1) pressed on the focused control.
+   *
+   * Return true if the keys belong to this control, even at the end of its
+   * range, so a value that stops does not send the focus elsewhere. Return
+   * false if the control has no use for them: the key is then left unaccepted
+   * and a host may move the focus with it. Up and Down are never taken.
+   */
+  virtual bool handle_step(int steps, Qt::KeyboardModifiers modifiers);
+
+  /// Enter or F2 on the focused control: type a value, open a list.
+  virtual bool handle_activate();
+
+  void keyPressEvent(QKeyEvent *event) override;
 
 private:
   RowContext   ctx_;

@@ -10,6 +10,7 @@
 #include <QDateTime>
 #include <QEasingCurve>
 #include <QEnterEvent>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -33,6 +34,12 @@ constexpr int kMaxVisibleRows = 24;
 
 /// Timestamp of the last popup close, for the close-then-reopen race.
 qint64 g_last_close_ms = 0;
+
+/// The item Left (-1) or Right (+1) leads to, held at either end of the list.
+int stepped_index(int current, int steps, int count)
+{
+  return std::clamp(current + (steps > 0 ? 1 : -1), 0, count - 1);
+}
 
 } // namespace
 
@@ -128,11 +135,17 @@ void ComboPopup::popup_for(const QRect &field_global)
 
   const int width = std::max(field_global.width(), 120);
 
-  const QRect screen = QApplication::primaryScreen()->availableGeometry();
+  // The screen the field is on, which is not always the primary one.
+  const QScreen *on = QGuiApplication::screenAt(field_global.center());
+  if (!on) on = QGuiApplication::primaryScreen();
+  const QRect screen = on->availableGeometry();
   const bool  fits_below = field_global.bottom() + full_height_ <=
                           screen.bottom();
 
-  const int left = field_global.left();
+  const int left = std::clamp(
+      field_global.left(),
+      screen.left(),
+      std::max(screen.left(), screen.right() + 1 - width));
   flipped_ = !fits_below;
 
   const int y = fits_below ? field_global.bottom() + 2
@@ -547,32 +560,63 @@ void EnumCombo::mouseReleaseEvent(QMouseEvent *event)
   open_popup();
 }
 
+bool EnumCombo::handle_step(int steps, Qt::KeyboardModifiers)
+{
+  // Left and Right take the previous and next item without opening the list.
+  select(stepped_index(current_index(), steps, int(items_.size())));
+  return true;
+}
+
+bool EnumCombo::handle_activate()
+{
+  if (ComboPopup::should_swallow_reopen()) return false;
+  open_popup();
+  return true;
+}
+
+void EnumCombo::keyPressEvent(QKeyEvent *event)
+{
+  // Space opens the list, as on a push button.
+  if (event->key() == Qt::Key_Space && !is_locked() && handle_activate())
+  {
+    event->accept();
+    return;
+  }
+  Control<int>::keyPressEvent(event);
+}
+
+int EnumCombo::current_index() const
+{
+  for (int i = 0; i < int(items_.size()); ++i)
+    if (items_.at(i).first == value_) return i;
+  return -1;
+}
+
+void EnumCombo::select(int index)
+{
+  if (index < 0 || index >= int(items_.size()) || index == current_index())
+    return;
+
+  value_ = items_.at(index).first;
+  update();
+
+  begin_edit();
+  notify_value_changed();
+  end_edit();
+}
+
 void EnumCombo::open_popup()
 {
   QStringList names;
-  int         current = -1;
   for (int i = 0; i < int(items_.size()); ++i)
-  {
     names << QString::fromStdString(items_.at(i).second);
-    if (items_.at(i).first == value_) current = i;
-  }
 
-  auto *popup = new ComboPopup(theme(), names, current, this);
+  auto *popup = new ComboPopup(theme(), names, current_index(), this);
 
   connect(popup,
           &ComboPopup::selected,
           this,
-          [this](int index)
-          {
-            if (index < 0 || index >= int(items_.size())) return;
-
-            value_ = items_.at(index).first;
-            update();
-
-            begin_edit();
-            notify_value_changed();
-            end_edit();
-          });
+          [this](int index) { select(index); });
 
   connect(popup,
           &QObject::destroyed,
@@ -666,32 +710,63 @@ void StringCombo::mouseReleaseEvent(QMouseEvent *event)
   open_popup();
 }
 
+bool StringCombo::handle_step(int steps, Qt::KeyboardModifiers)
+{
+  // Left and Right take the previous and next item without opening the list.
+  select(stepped_index(current_index(), steps, int(items_.size())));
+  return true;
+}
+
+bool StringCombo::handle_activate()
+{
+  if (ComboPopup::should_swallow_reopen()) return false;
+  open_popup();
+  return true;
+}
+
+void StringCombo::keyPressEvent(QKeyEvent *event)
+{
+  // Space opens the list, as on a push button.
+  if (event->key() == Qt::Key_Space && !is_locked() && handle_activate())
+  {
+    event->accept();
+    return;
+  }
+  Control<std::string>::keyPressEvent(event);
+}
+
+int StringCombo::current_index() const
+{
+  for (int i = 0; i < int(items_.size()); ++i)
+    if (items_.at(i) == value_) return i;
+  return -1;
+}
+
+void StringCombo::select(int index)
+{
+  if (index < 0 || index >= int(items_.size()) || index == current_index())
+    return;
+
+  value_ = items_.at(index);
+  update();
+
+  begin_edit();
+  notify_value_changed();
+  end_edit();
+}
+
 void StringCombo::open_popup()
 {
   QStringList names;
-  int         current = -1;
   for (int i = 0; i < int(items_.size()); ++i)
-  {
     names << QString::fromStdString(items_.at(i));
-    if (items_.at(i) == value_) current = i;
-  }
 
-  auto *popup = new ComboPopup(theme(), names, current, this);
+  auto *popup = new ComboPopup(theme(), names, current_index(), this);
 
   connect(popup,
           &ComboPopup::selected,
           this,
-          [this](int index)
-          {
-            if (index < 0 || index >= int(items_.size())) return;
-
-            value_ = items_.at(index);
-            update();
-
-            begin_edit();
-            notify_value_changed();
-            end_edit();
-          });
+          [this](int index) { select(index); });
 
   connect(popup,
           &QObject::destroyed,

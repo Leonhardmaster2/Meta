@@ -61,6 +61,8 @@ protected:
   void enterEvent(QEnterEvent *event) override;
   void leaveEvent(QEvent *event) override;
   void handle_wheel(QWheelEvent *event) override;
+  bool handle_step(int steps, Qt::KeyboardModifiers modifiers) override;
+  bool handle_activate() override;
   void on_state_changed() override;
 
   /// Watches the value field's focus so its chrome can follow the edit state.
@@ -78,6 +80,9 @@ private:
   void    refresh_field(bool force = false);
   void    restyle_field(bool editing = false);
 
+  /// Measure a drag again from `x` when Shift or Ctrl changes part-way.
+  void regear(int x, Qt::KeyboardModifiers modifiers);
+
   /** @brief Advance an unbounded drag to cursor position `x`.
    *
    * Moves the value by the distance dragged rather than to the position under
@@ -91,9 +96,9 @@ private:
 
   /** @brief Move to `value` as one complete edit.
    *
-   * Glides when the rail can show the motion and seats immediately when it
-   * cannot, so the three callers that just want "go there and commit" -- typed
-   * value, wheel notch, double-click reset -- do not each repeat the branch.
+   * The value is seated and published at once; the rail glides after it when
+   * it is on screen, and the edit ends when it lands. Shared by the callers
+   * that just want "go there and commit": typed value, step, reset.
    */
   void commit_value(float value);
 
@@ -128,13 +133,16 @@ private:
   QLineEdit *field_ = nullptr;
   bool       dragging_ = false;
   bool       hovered_rail_ = false;
+  bool       value_leads_ = false; ///< the rail is gliding to a seated value_
 
   SliderHighlight *highlight_ = nullptr; ///< pointer and drag, eased
 
   // --- drag reference, meaningful while dragging_
-  int   drag_origin_x_ = 0;
-  float value_at_press_ = 0.f;
-  qreal norm_at_press_ = 0.0;
+  int                   drag_press_x_ = 0; ///< where the button went down
+  Qt::KeyboardModifiers drag_gear_;        ///< Shift and Ctrl as measured
+  int                   drag_origin_x_ = 0;
+  float                 value_at_press_ = 0.f;
+  qreal                 norm_at_press_ = 0.0;
 
   // --- the last press, for the double-click that may follow it
   bool  press_on_value_ = false;   ///< landed on the value_zone()

@@ -188,6 +188,8 @@ QString slider_value_stylesheet(const Theme &theme,
  * @p field_width. Long readouts (engineering notation, many decimals) then
  * stay whole instead of being cut off by the fixed-width field.
  */
-QFont fitted_field_font(const QString &text, int field_width);
+QFont fitted_field_font(const Theme   &theme,
+                        const QString &text,
+                        int            field_width);
 
 } // namespace meta::qt::industrial

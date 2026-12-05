@@ -840,7 +840,8 @@ QFont RangeBar::value_font() const
       width(),
       height(),
       0.0);
-  return industrial::fitted_field_font(value_text(),
+  return industrial::fitted_field_font(theme_,
+                                       value_text(),
                                        g.field.right() - g.label.left() -
                                            theme_.metrics.label_min_width);
 }

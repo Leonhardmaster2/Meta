@@ -195,6 +195,14 @@ void CheckRow::keyPressEvent(QKeyEvent *event)
   Control<bool>::keyPressEvent(event);
 }
 
+bool CheckRow::handle_step(int steps, Qt::KeyboardModifiers)
+{
+  // Left is off, Right is on. A switch already there keeps the key all the
+  // same: on this row it means off and on, never "go somewhere else".
+  if (value_ != (steps > 0)) toggle();
+  return true;
+}
+
 void CheckRow::toggle()
 {
   value_ = !value_;

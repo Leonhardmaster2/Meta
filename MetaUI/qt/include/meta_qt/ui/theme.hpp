@@ -51,7 +51,7 @@ QColor blend(const QColor &a, const QColor &b, qreal t);
 struct Metrics
 {
   // --- rows
-  int   row_height = 36;
+  int   row_height = 32;
   int   label_min_width = 90;
   int   label_max_width = 168;
   qreal label_width_ratio = 0.3;
@@ -60,10 +60,11 @@ struct Metrics
       430; ///< row width below which the narrow branch applies
 
   // --- value field
-  int value_field_width = 90;
+  int value_field_width = 92;
   int value_field_width_narrow = 80;
-  int value_field_height = 24;
+  int value_field_height = 22;
   int value_field_padding = 4; ///< between the value and the field's right edge
+  int value_font_size = 12;    ///< px; shrinks to fit a long readout
 
   // --- rail and thumb. No industrial row draws these any more: the range row
   // is a slider row now. Kept so a host that sets them still builds.
@@ -89,28 +90,28 @@ struct Metrics
   qreal level_mark_margin = 3.0; ///< keeps the mark off the ends and the label
 
   // --- switch rows
-  int check_row_height = 28;
-  int switch_width = 36;
-  int switch_height = 18;
-  int knob_size = 12;
+  int check_row_height = 32;
+  int switch_width = 40;
+  int switch_height = 22;
+  int knob_size = 16;
   int knob_inset = 3;
 
   // --- section
-  int section_header_height = 38;
+  int section_header_height = 40;
   int section_body_padding_x = 20;
   int section_body_padding_x_narrow = 12;
   int section_body_padding_y = 12;
-  int section_row_spacing = 10;
+  int section_row_spacing = 4;
   int section_card_margin = 14; ///< inset of a card from the panel edge
   int section_card_gap = 10;    ///< vertical gap between consecutive cards
-  int section_card_radius = 10;
+  int section_card_radius = 12;
   int row_bar_height = 30; ///< the bar a value row is drawn inside
 
   // --- plain buttons in an editor row (a range's Full, Center, [0, 1])
   int button_height = 24;
 
   // --- shared
-  int radius = 4;
+  int radius = 7;
   int glide_ms = 150;   ///< value glide; nothing snaps
   int switch_ms = 150;  ///< switch knob slide
   int section_ms = 140; ///< disclosure rotation
