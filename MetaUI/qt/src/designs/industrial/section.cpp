@@ -14,6 +14,7 @@
 #include <QVariantAnimation>
 
 #include "meta/logger.hpp"
+#include "meta_qt/designs/industrial/section_header.hpp"
 #include "meta_qt/ui/glide.hpp"
 
 namespace meta::qt::industrial
@@ -24,79 +25,6 @@ namespace
 
 /// Object name the body background rule is selected by.
 constexpr char kSectionBodyObjectName[] = "MetaIndustrialSectionBody";
-
-/** @brief Stylesheet for the header, applied to the button itself.
- *
- * Deliberately *not* set on the section. A widget carrying a stylesheet has Qt
- * draw its background through the style machinery, which overrides anything
- * paintEvent puts down -- which is why two attempts at a card background
- * produced no visible change at all. With the section stylesheet-free, its
- * paintEvent is authoritative again and can draw the card.
- *
- * The stock header renders as a *checked* QToolButton, which most styles paint
- * in the platform highlight colour. That is why an unstyled panel shows blue
- * bars between grey rows.
- */
-QString header_stylesheet(const Theme &theme)
-{
-  const Metrics &m = theme.metrics;
-
-  // Transparent by default so the section's single painted card shows through.
-  // Giving the header its own background makes it a second surface that has to
-  // be butted against the body, and no amount of spacing tweaking makes two
-  // surfaces meet cleanly -- there is always a seam or an overlap.
-  //
-  // Hover and press still tint, because those are states of the header alone.
-  // Every state names an explicit background, and it is the same colour the
-  // section paints its card with.
-  //
-  // Relying on "transparent" did not work: if Qt falls back to its own painting
-  // for any state -- :checked in particular, which every expanded section is --
-  // the header comes out a different shade to the card behind it. Stating the
-  // colour outright in every state means there is nothing left to fall back to.
-  return QString("QToolButton,"
-                 "QToolButton:checked,"
-                 "QToolButton:pressed,"
-                 "QToolButton:focus {"
-                 " background-color: %1;"
-                 " border: none;"
-                 " outline: none;"
-                 " color: %2;"
-                 " padding: 0px 12px;"
-                 " min-height: %3px;"
-                 " text-align: left;"
-                 " font-weight: bold;"
-                 // The header is opaque and sits directly on top of the card
-                 // the section paints, so any corner it does not round itself
-                 // it squares off again. Leaving these unset is what made the
-                 // top of a section look nothing like the bottom: the body
-                 // rounds the lower pair through its own stylesheet, so only
-                 // the upper pair came out square.
-                 //
-                 // All four here, because a collapsed section is nothing but
-                 // its header and has to round the whole card on its own.
-                 " border-top-left-radius: %6px;"
-                 " border-top-right-radius: %6px;"
-                 " border-bottom-left-radius: %6px;"
-                 " border-bottom-right-radius: %6px;"
-                 "}"
-                 "QToolButton:hover { background-color: %4; color: %5; }"
-                 // Expanded, the body underneath carries the bottom corners,
-                 // so the header has to square off or the two round away from
-                 // each other and leave a notch in the seam. Last in the sheet
-                 // so it wins over the grouped rule above whatever else
-                 // matches.
-                 "QToolButton:checked {"
-                 " border-bottom-left-radius: 0px;"
-                 " border-bottom-right-radius: 0px;"
-                 "}")
-      .arg(theme.section_header.name())
-      .arg(theme.ink_section_title.name())
-      .arg(m.section_header_height)
-      .arg(theme.section_header_hover.name())
-      .arg(theme.ink_primary.name())
-      .arg(m.section_card_radius);
-}
 
 } // namespace
 
@@ -224,7 +152,20 @@ void ClipBox::resizeEvent(QResizeEvent *event)
 Section::Section(const QString &title, const Theme &theme, QWidget *parent)
     : CollapsibleSection(title, parent), theme_(&theme)
 {
-  toggle_button->setStyleSheet(header_stylesheet(theme));
+  // The header is painted rather than styled, so its hover, press and opening
+  // can ease. It replaces the base class's button in the same place and is
+  // wired the same way.
+  if (auto *outer = qobject_cast<QVBoxLayout *>(layout()))
+  {
+    auto *header = new SectionHeader(title, theme, this);
+    outer->replaceWidget(toggle_button, header);
+    delete toggle_button;
+    toggle_button = header;
+    connect(toggle_button,
+            &QToolButton::toggled,
+            this,
+            [this](bool checked) { this->set_expanded(checked); });
+  }
 
   // The header and the body each paint their own background, in the same colour
   // the section paints its card with. All three agree, so there is no seam to
@@ -245,21 +186,6 @@ Section::Section(const QString &title, const Theme &theme, QWidget *parent)
           .arg(QString::fromLatin1(kSectionBodyObjectName))
           .arg(theme.section_surface.name())
           .arg(theme.metrics.section_card_radius));
-
-  // Without this the header is only as wide as its text, which reads as a
-  // floating pill rather than a section bar. QToolButton defaults to a
-  // non-expanding horizontal policy.
-  toggle_button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-  toggle_button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-
-  // Pin the header's height instead of leaving it to the stylesheet's
-  // min-height. A QSS min-height styles the button without raising the
-  // minimum the *layout* honours, so while a section is animating and the
-  // panel is handing out less height than the children want, the header is
-  // one of the things that gives. That is what makes the title text creep
-  // upward during a fast collapse and only settle once the animation ends.
-  // A fixed height cannot be taken from.
-  toggle_button->setFixedHeight(theme.metrics.section_header_height);
 
   // Fixed vertically: the base class leaves sections Preferred, which lets the
   // panel's QVBoxLayout hand each one a share of the leftover space and
@@ -343,14 +269,16 @@ void Section::set_expanded(bool new_state)
   const bool was_expanded = expanded_;
   expanded_ = new_state;
 
-  toggle_button->setArrowType(new_state ? Qt::DownArrow : Qt::RightArrow);
   {
     QSignalBlocker blocker(toggle_button);
     toggle_button->setChecked(new_state);
   }
 
+  auto *header = qobject_cast<SectionHeader *>(toggle_button);
+
   if (!clip_)
   {
+    if (header) header->set_open(new_state, false);
     content->setVisible(new_state);
     Q_EMIT expanded_state_changed(new_state);
     return;
@@ -363,6 +291,7 @@ void Section::set_expanded(bool new_state)
   {
     first_apply_ = false;
     animation_->stop();
+    if (header) header->set_open(new_state, false);
 
     if (new_state)
       clip_->follow_body();
@@ -377,6 +306,8 @@ void Section::set_expanded(bool new_state)
   // Reapplying state must not finish a transition that is already heading
   // there.
   if (was_expanded == new_state) return;
+
+  if (header) header->set_open(new_state, true);
 
   const int full = clip_->body_height();
   const int current = clip_->sizeHint().height();
@@ -393,6 +324,9 @@ void Section::set_expanded(bool new_state)
   }
   if (theme_)
     animation_->setDuration(Glide::duration(theme_->metrics.section_ms));
+  // Opening, the rows arrive and settle; closing, they ease away. The header
+  // follows the same curves.
+  animation_->setEasingCurve(new_state ? enter_curve() : change_curve());
   animation_->start();
 
   update();

@@ -2,19 +2,24 @@
 #include <QElapsedTimer>
 #include <QEnterEvent>
 #include <QMouseEvent>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 
 #include <cmath>
 #include <iostream>
 
 #include "meta.hpp"
+#include "meta_qt/container_group_widget.hpp"
 #include "meta_qt/container_widget.hpp"
 #include "meta_qt/designs/industrial/check_row.hpp"
 #include "meta_qt/designs/industrial/combo.hpp"
 #include "meta_qt/designs/industrial/industrial.hpp"
+#include "meta_qt/designs/industrial/section.hpp"
+#include "meta_qt/designs/industrial/section_header.hpp"
 #include "meta_qt/ui/design_registry.hpp"
 #include "meta_qt/ui/glide.hpp"
 #include "meta_qt/ui/state_fade.hpp"
+#include "meta_qt/widgets/page_crossfade.hpp"
 
 using namespace meta::qt;
 
@@ -91,6 +96,15 @@ QWidget *open_popup()
   return nullptr;
 }
 
+/// Group switch: the child of the group widget that is not the page stack.
+QWidget *group_switch(QWidget *group)
+{
+  for (QWidget *child :
+       group->findChildren<QWidget *>(Qt::FindDirectChildrenOnly))
+    if (!qobject_cast<QStackedWidget *>(child)) return child;
+  return nullptr;
+}
+
 void exercise(bool motion)
 {
   Glide::set_enabled(motion);
@@ -98,9 +112,18 @@ void exercise(bool motion)
       industrial::kDesignName);
   const Metrics &m = theme.metrics;
 
+  // A category puts the rows in a section.
   meta::AttributeContainer c;
-  meta::presets::enum_choice(c, "mode", "Mode", {{0, "Add"}, {1, "Max"}}, 0);
-  meta::presets::checkbox(c, "inverse", "Inverse", false);
+  meta::presets::enum_choice(c, "mode", "Mode", {{0, "Add"}, {1, "Max"}}, 0)
+      .metadata()
+      .add(meta::keys::ui::category, std::string("Shape"));
+  meta::presets::checkbox(c, "inverse", "Inverse", false)
+      .metadata()
+      .add(meta::keys::ui::category, std::string("Shape"));
+
+  meta::ContainerGroup group;
+  meta::presets::checkbox(group.add("First"), "a", "A", false);
+  meta::presets::checkbox(group.add("Second"), "b", "B", true);
 
   ContainerRenderOptions options;
   options.design = industrial::kDesignName;
@@ -110,21 +133,29 @@ void exercise(bool motion)
   host.setAttribute(Qt::WA_DontShowOnScreen);
   auto *layout = new QVBoxLayout(&host);
   layout->addWidget(render(c, options, &host));
+  auto *group_widget = render(group, options, &host, false);
+  layout->addWidget(group_widget);
   host.resize(420, 600);
   host.show();
   settle(50);
 
   auto *combo = host.findChild<industrial::EnumCombo *>();
   auto *row = host.findChild<industrial::CheckRow *>();
-  if (!(combo && row))
+  auto *section = host.findChild<industrial::Section *>();
+  auto *header = section ? section->findChild<industrial::SectionHeader *>()
+                         : nullptr;
+  auto *stack = group_widget->findChild<QStackedWidget *>();
+  auto *tabs = group_switch(group_widget);
+  if (!(combo && row && section && header && stack && tabs))
   {
-    check(false, "panel must hold a combo and a switch");
+    check(false, "panel must hold a combo, a switch, a section and a group");
     return;
   }
 
   // --- hover: on, it eases in; off, it is there at once
-  for (QWidget *w :
-       {static_cast<QWidget *>(combo), static_cast<QWidget *>(row)})
+  for (QWidget *w : {static_cast<QWidget *>(combo),
+                     static_cast<QWidget *>(row),
+                     static_cast<QWidget *>(header)})
   {
     enter(w);
     if (motion)
@@ -147,6 +178,22 @@ void exercise(bool motion)
     check(row->grab().toImage() == at_once, "a switch must flip at once");
   }
 
+  // --- the section header turns with its body. The first call only seats the
+  // persisted state.
+  section->set_expanded(true);
+  section->set_expanded(false);
+  if (motion)
+  {
+    settle(m.section_ms / 3);
+    check(header->openness() > 0.0 && header->openness() < 1.0,
+          "a closing header must be part way");
+    settle(m.section_ms + 100);
+  }
+  check(close_to(header->openness(), 0.0), "a closed header must look closed");
+  section->set_expanded(true);
+  if (motion) settle(m.section_ms + 100);
+  check(close_to(header->openness(), 1.0), "an open header must look open");
+
   // --- the combo list: the highlight follows the pointer
   click(combo, QPointF(combo->width() - 20, combo->height() / 2.0));
   if (motion) settle(m.section_ms + 100);
@@ -165,6 +212,19 @@ void exercise(bool motion)
     popup->close();
     if (motion) settle(m.popup_close_ms + 100);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  }
+
+  // --- group pages: crossfade with motion, cut without
+  click(tabs, QPointF(tabs->width() * 0.75, tabs->height() / 2.0));
+  check(stack->currentIndex() == 1, "the group switch must change the page");
+  const bool fading = stack->findChild<PageCrossfade *>() != nullptr;
+  check(fading == motion, "pages must crossfade with motion, cut without");
+  if (motion)
+  {
+    settle(m.page_fade_ms + 100);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    check(stack->findChild<PageCrossfade *>() == nullptr,
+          "a crossfade must remove itself");
   }
 }
 } // namespace
