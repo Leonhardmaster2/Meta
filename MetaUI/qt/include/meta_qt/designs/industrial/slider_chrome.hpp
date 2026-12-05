@@ -64,14 +64,6 @@ struct SliderVisual
 
   /// How far a drag has eased in, 0..1.
   qreal drag = 0.0;
-
-  /** @brief Where the value's digits are, for a level mark to step back in
-   * as it does over the label. Empty: over the label only.
-   *
-   * A range row's value holds two numbers, so its marks run into them far
-   * more often than a slider row's one mark runs into its one number.
-   */
-  QRect value_zone;
 };
 
 /** @brief Paint the field, the fill, the level mark and the label.

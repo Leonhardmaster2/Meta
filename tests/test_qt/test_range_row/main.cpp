@@ -3,7 +3,9 @@
 // 1. Geometry. The row is a slider row's field: as tall as a slider row, with
 //    the same corners, outline and surface, and nothing held free above it.
 //    Built through the design, the label sits inside the field and the
-//    buttons under it are the design's button height.
+//    buttons under it are the design's button height. Each end's mark is the
+//    slider row's level mark, as wide, as tall and as strong, and the high
+//    one stays that strong where it runs under the numbers.
 //
 // 2. Driving it. A press moves the nearer end and a drag carries it on; low
 //    stays at or below high, an end dragged past the other one becomes the
@@ -16,6 +18,7 @@
 //
 // Run with QT_QPA_PLATFORM=offscreen.
 
+#include <algorithm>
 #include <any>
 #include <cmath>
 #include <iostream>
@@ -36,6 +39,7 @@
 
 #include "meta_qt/designs/industrial/industrial.hpp"
 #include "meta_qt/designs/industrial/param_slider.hpp"
+#include "meta_qt/designs/industrial/slider_chrome.hpp"
 #include "meta_qt/meta_widget.hpp"
 #include "meta_qt/ui/design_registry.hpp"
 #include "meta_qt/ui/glide.hpp"
@@ -146,6 +150,35 @@ QImage picture(QWidget *w)
   return image;
 }
 
+/** @brief How much of the accent is laid over pixel (x, y): 0 none, 1 solid.
+ *
+ * Read against the same column at `clear_y`, a row of the field the level
+ * mark does not reach, so the field and any tint under the mark cancel out.
+ * Measured in the channel where the accent stands furthest from them.
+ */
+double accent_alpha(const QImage &image,
+                    int           x,
+                    int           y,
+                    int           clear_y,
+                    const QColor &accent)
+{
+  const QColor p = image.pixelColor(x, y);
+  const QColor b = image.pixelColor(x, clear_y);
+  const int    pc[] = {p.red(), p.green(), p.blue()};
+  const int    bc[] = {b.red(), b.green(), b.blue()};
+  const int    ac[] = {accent.red(), accent.green(), accent.blue()};
+
+  int span = 0;
+  int i = 0;
+  for (int c = 0; c < 3; ++c)
+    if (std::abs(ac[c] - bc[c]) > std::abs(span))
+    {
+      span = ac[c] - bc[c];
+      i = c;
+    }
+  return span ? double(pc[i] - bc[i]) / double(span) : 0.0;
+}
+
 /// The value field is open for typing: it takes the pointer.
 bool is_open(QLineEdit *editor)
 {
@@ -219,6 +252,129 @@ void check_geometry(const Theme &theme)
   bar.set_histogram({0.25f, 0.75f}, {1.f, 2.f});
   check(bar.height() == theme.metrics.row_height,
         "a histogram does not make the row taller");
+}
+
+/** @brief Each end of the range row is the slider row's level mark.
+ *
+ * A slider row with its level at v and a range row with an end at v put the
+ * mark in the same place, so around it the accent laid over the field must be
+ * the same, pixel for pixel: the same width, height, color and strength.
+ */
+void check_marks(const Theme &theme)
+{
+  const Metrics &m = theme.metrics;
+  const int      width = 360;
+  const QColor   accent = theme.group_accent("");
+
+  meta::Attribute<float> level("level", 0.f);
+  level.metadata().add(meta::keys::constraints::min, 0.f);
+  level.metadata().add(meta::keys::constraints::max, 1.f);
+  RowContext ctx;
+  ctx.theme = &theme;
+
+  glm::vec2 value(0.35f, 0.55f);
+  RangeBar  bar(value, 0.f, 1.f, 2);
+  bar.set_theme(theme);
+  bar.set_label("Remap");
+  bar.resize(width, bar.height());
+
+  const auto  g = industrial::SliderGeometry::compute(theme,
+                                                     width,
+                                                     bar.height(),
+                                                     0.0);
+  const int   clear_y = g.rail.top() + 2; // inside the field, above the mark
+  const qreal mark_top = g.rail.top() + m.level_mark_inset;
+  const qreal mark_bottom = g.rail.bottom() + 1 - m.level_mark_inset;
+  const int   reach = int(std::ceil(m.level_mark_width_drag)) + 2;
+
+  /// The column the mark for `norm` is centered on.
+  auto column = [&](float norm)
+  {
+    return industrial::SliderGeometry::compute(theme, width, bar.height(), norm)
+        .thumb.center()
+        .x();
+  };
+
+  /// The strongest accent in row y around the mark at `cx`.
+  auto peak = [&](const QImage &image, int cx, int y)
+  {
+    double a = 0.0;
+    for (int x = cx - reach; x <= cx + reach; ++x)
+      a = std::max(a, accent_alpha(image, x, y, clear_y, accent));
+    return a;
+  };
+
+  const QImage range = picture(&bar);
+  double       slider_alpha = 0.0;
+  for (const float v : {value.x, value.y})
+  {
+    level.set_value(v);
+    industrial::ParamSlider slider(level, ctx);
+    slider.resize(width, slider.height());
+    const QImage one = picture(&slider);
+
+    const int cx = column(v);
+    bool      same = true;
+    double    worst = 0.0;
+    for (int y = g.rail.top() + 1; y < g.rail.bottom(); ++y)
+      for (int x = cx - reach; x <= cx + reach; ++x)
+      {
+        const double d = std::abs(accent_alpha(one, x, y, clear_y, accent) -
+                                  accent_alpha(range, x, y, clear_y, accent));
+        worst = std::max(worst, d);
+        same = same && d < 0.03;
+      }
+    const char *end = v == value.x ? "low" : "high";
+    if (!same)
+      std::cerr << "  " << end << " mark differs by " << worst << " alpha\n";
+    check(same,
+          std::string("the ") + end +
+              " mark is the slider's: width, height, color and strength");
+
+    slider_alpha = peak(one, cx, int(0.5 * (mark_top + mark_bottom)));
+  }
+  check(std::abs(slider_alpha - theme.level_mark_alpha) < 0.03,
+        "the slider's mark is measured at its resting strength");
+
+  // Under the numbers. The value field is drawn over the row, so where a
+  // digit covers the mark it hides it, as a slider's value hides its mark;
+  // in the rows of the value area clear of the digits the mark is as strong
+  // as anywhere else.
+  bar.set_value({0.2f, 0.9f});
+  const QImage over = picture(&bar);
+  const auto  *editor = bar.findChild<QLineEdit *>();
+  check(editor != nullptr, "the range row has a value field");
+  if (!editor) return;
+
+  const QRect zone = industrial::value_zone(theme,
+                                            g,
+                                            editor->font(),
+                                            editor->text());
+  const int   cx = column(0.9f);
+  check(zone.left() < cx - reach && cx + reach < zone.right(),
+        "the high mark is inside the value");
+
+  int    rows = 0;
+  double weakest = 1.0;
+  for (int y = int(std::ceil(mark_top)) + 1; y < int(mark_bottom) - 1; ++y)
+  {
+    // a row the digits do not reach: off the mark, the value area is the
+    // field and the tint alone
+    bool clear = true;
+    for (int x = zone.left(); x <= zone.right() && clear; ++x)
+      if (std::abs(x - cx) > reach)
+        clear = over.pixel(x, y) == over.pixel(x, clear_y);
+    if (!clear) continue;
+
+    ++rows;
+    weakest = std::min(weakest, peak(over, cx, y));
+  }
+  check(rows > 0, "some rows of the value area are clear of the digits");
+  if (rows > 0 && std::abs(weakest - slider_alpha) >= 0.03)
+    std::cerr << "  over the value the mark is at " << weakest << " alpha, the "
+              << "slider's at " << slider_alpha << '\n';
+  check(rows > 0 && std::abs(weakest - slider_alpha) < 0.03,
+        "over the value the high mark is as strong as the slider's");
 }
 
 void check_design(const Theme &theme)
@@ -516,6 +672,7 @@ int main(int argc, char **argv)
       ThemeRegistry::kPaletteTheme);
 
   check_geometry(theme);
+  check_marks(theme);
   check_design(theme);
   check_driving(theme);
   check_motion(theme, true);

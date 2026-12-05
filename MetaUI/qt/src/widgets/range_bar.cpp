@@ -645,7 +645,6 @@ void RangeBar::paint_row(QPainter &p)
   visual.category = category_;
   visual.modified = is_modified();
   visual.locked = off;
-  visual.value_zone = value_zone(theme_, low_g, font, text);
   visual.hover = row_highlight_->hover();
   visual.drag = row_highlight_->drag();
 

@@ -167,11 +167,8 @@ void paint_level_mark(QPainter             &painter,
                               .horizontalAdvance(visual.label);
   const bool over_label = x + w > geometry.label.left() - m.level_mark_margin &&
                           x < label_end + m.level_mark_margin;
-  const bool over_value = !visual.value_zone.isEmpty() &&
-                          x + w > visual.value_zone.left() &&
-                          x < visual.value_zone.right() + 1;
-  const qreal rest = over_label || over_value ? theme.level_mark_alpha_label
-                                              : theme.level_mark_alpha;
+  const qreal rest = over_label ? theme.level_mark_alpha_label
+                                : theme.level_mark_alpha;
   const qreal alpha = visual.locked
                           ? theme.locked_level_mark_alpha
                           : rest +
