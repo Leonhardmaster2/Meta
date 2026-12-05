@@ -3,12 +3,42 @@
    this software. */
 #include "meta_qt/ui/control.hpp"
 
+#include <QAbstractSpinBox>
+#include <QApplication>
+#include <QComboBox>
 #include <QFontMetrics>
 #include <QKeyEvent>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QTextEdit>
 #include <QWheelEvent>
 
 namespace meta::qt
 {
+
+namespace
+{
+
+bool hover_focus_enabled = true;
+
+/// A field anywhere has the focus for typing; hovering must not cut it off.
+bool typing_somewhere()
+{
+  QWidget *focus = QApplication::focusWidget();
+
+  if (auto *line = qobject_cast<QLineEdit *>(focus)) return !line->isReadOnly();
+  if (auto *spin = qobject_cast<QAbstractSpinBox *>(focus))
+    return !spin->isReadOnly();
+  if (auto *text = qobject_cast<QTextEdit *>(focus)) return !text->isReadOnly();
+  if (auto *plain = qobject_cast<QPlainTextEdit *>(focus))
+    return !plain->isReadOnly();
+  if (auto *combo = qobject_cast<QComboBox *>(focus))
+    return combo->isEditable();
+
+  return false;
+}
+
+} // namespace
 
 ControlBase::ControlBase(const RowContext &ctx, QWidget *parent)
     : QWidget(parent),
@@ -31,6 +61,13 @@ void ControlBase::set_modified(bool modified)
   modified_ = modified;
   on_state_changed();
 }
+
+void ControlBase::set_focus_on_hover(bool enabled)
+{
+  hover_focus_enabled = enabled;
+}
+
+bool ControlBase::focus_on_hover() { return hover_focus_enabled; }
 
 void ControlBase::begin_edit()
 {
@@ -92,11 +129,41 @@ void ControlBase::keyPressEvent(QKeyEvent *event)
   QWidget::keyPressEvent(event);
 }
 
+void ControlBase::enterEvent(QEnterEvent *event)
+{
+  QWidget::enterEvent(event);
+
+  if (!hover_focus_enabled || hasFocus() || locked_ || !isActiveWindow() ||
+      QApplication::activePopupWidget() ||
+      QApplication::mouseButtons() != Qt::NoButton || typing_somewhere())
+    return;
+
+  setFocus(Qt::MouseFocusReason);
+  hover_focus_ = hasFocus();
+}
+
+bool ControlBase::event(QEvent *event)
+{
+  // A click, a Tab or a field handing the focus back makes it a real focus;
+  // the window or a popup giving it back leaves it as it was.
+  if (event->type() == QEvent::MouseButtonPress)
+    hover_focus_ = false;
+  else if (event->type() == QEvent::FocusIn)
+  {
+    const Qt::FocusReason reason = static_cast<QFocusEvent *>(event)->reason();
+    if (reason != Qt::ActiveWindowFocusReason && reason != Qt::PopupFocusReason)
+      hover_focus_ = false;
+  }
+
+  return QWidget::event(event);
+}
+
 void ControlBase::wheelEvent(QWheelEvent *event)
 {
   // Unfocused controls must let the wheel through to the scroll area, or
   // scrolling the panel edits whatever value happens to be under the cursor.
-  if (!hasFocus() || locked_)
+  // Hovering alone gives the focus, so that does not count either.
+  if (!hasFocus() || hover_focus_ || locked_)
   {
     event->ignore();
     return;
