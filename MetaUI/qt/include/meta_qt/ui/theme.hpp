@@ -113,7 +113,7 @@ struct Metrics
   int radius = 4;
   int glide_ms = 150;   ///< value glide; nothing snaps
   int switch_ms = 150;  ///< switch knob slide
-  int section_ms = 200; ///< disclosure rotation
+  int section_ms = 140; ///< disclosure rotation
 
   // --- slider highlight, in and out. Glide::set_enabled(false) turns these,
   // like every duration above, into a jump.
@@ -122,18 +122,19 @@ struct Metrics
   int slider_drag_in_ms = 50;
   int slider_drag_out_ms = 100;
 
-  // --- hover, press and open fades of the combo fields and switches. In
-  // faster than out.
+  // --- hover, press and open fades of the other controls: combo fields,
+  // switches, section headers and the group switch. In faster than out.
   int hover_in_ms = 60;
   int hover_out_ms = 110;
   int press_in_ms = 50;
   int press_out_ms = 100;
   int open_in_ms = 120; ///< a combo field taking on its open look
   int open_out_ms = 100;
-  int popup_close_ms = 90;    ///< a combo list put away; opens in section_ms
-  int highlight_move_ms = 70; ///< a highlight moving from item to item
+  int popup_close_ms = 90;     ///< a combo list put away; opens in section_ms
+  int highlight_move_ms = 70;  ///< a highlight moving from item to item
+  int page_fade_ms = 110;      ///< group pages crossfading
 
-  // --- chevron on a combo field
+  // --- chevrons, on combo fields and section headers
   qreal chevron_width = 8.0;
   qreal chevron_height = 4.0;
   qreal chevron_stroke = 1.5;
@@ -147,6 +148,17 @@ struct Metrics
   // at either end
   qreal knob_stretch = 4.0;
   qreal knob_press_stretch = 2.5;
+
+  // --- section header
+  int section_header_padding = 12; ///< chevron from the header's left edge
+  int section_chevron_gap = 8;     ///< between the chevron and the title
+
+  // --- group switch
+  int group_switch_height = 34;
+  int group_switch_radius = 9;
+  int group_switch_inset = 3; ///< highlight from the edge of the track
+  int group_switch_margin_top = 4;
+  int group_switch_ms = 100; ///< highlight travel
 };
 
 /** @brief A complete colourway plus geometry.
@@ -284,8 +296,9 @@ struct Theme
   qreal button_plate_hover = 0.11; ///< also a checked button
   qreal button_plate_press = 0.035;
 
-  // --- switches, under the pointer
-  qreal switch_knob_hover = 0.25; ///< off knob towards ink_primary
+  // --- switches and the group switch, under the pointer
+  qreal switch_knob_hover = 0.25;        ///< off knob towards ink_primary
+  qreal group_switch_hover_alpha = 0.35; ///< opacity of the hovered segment
 
   Metrics metrics;
 
