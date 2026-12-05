@@ -28,23 +28,47 @@ inline void style_editor(QWidget *host, const Theme &theme)
     palette.setColor(QPalette::Disabled, role, theme.ink_dim);
   host->setPalette(palette);
   host->setFont(row_label_font());
+  // Plain buttons (a range's Full, Center, [0, 1], the On/Off toggle) are
+  // plates of ink over the card, without an outline, a shade deeper under the
+  // pointer. Checked is that shade too, not the accent: on a gray panel a
+  // blue plate would be the loudest thing in it.
+  const QColor  plate = blend(theme.section_surface,
+                             theme.ink_primary,
+                             theme.button_plate);
+  const QColor  plate_hover = blend(theme.section_surface,
+                                   theme.ink_primary,
+                                   theme.button_plate_hover);
+  const QColor  plate_press = blend(theme.section_surface,
+                                   theme.ink_primary,
+                                   theme.button_plate_press);
+  const QString buttons =
+      QString("#IndustrialEditor QPushButton, #IndustrialEditor QToolButton {"
+              " color: %1; background: %2; border: none; border-radius: %3px;"
+              " padding: 3px 7px; }"
+              "#IndustrialEditor QPushButton:hover, #IndustrialEditor "
+              "QToolButton:hover, #IndustrialEditor QPushButton:checked {"
+              " color: %4; background: %5; }"
+              "#IndustrialEditor QPushButton:pressed, #IndustrialEditor "
+              "QToolButton:pressed { background: %6; }"
+              "#IndustrialEditor QPushButton:disabled, #IndustrialEditor "
+              "QToolButton:disabled { color: %7; background: transparent; }")
+          .arg(theme.ink_secondary.name(),
+               plate.name(),
+               QString::number(theme.metrics.slider_value_radius),
+               theme.ink_primary.name(),
+               plate_hover.name(),
+               plate_press.name(),
+               theme.ink_dim.name());
   host->setStyleSheet(
       QString(
           // Plain containers, or a host `*` background rule paints a slab
           "#IndustrialEditor .QWidget { background: transparent; }"
           "#IndustrialEditor QLabel { color: %1; background: transparent; }"
-          "#IndustrialEditor QPushButton, #IndustrialEditor QToolButton, "
           "#IndustrialEditor QComboBox {"
           " color: %1; background: %2; border: 1px solid %3; border-radius: "
           "5px; "
           "padding: 3px 7px; }"
-          "#IndustrialEditor QPushButton:hover, #IndustrialEditor "
-          "QToolButton:hover { "
-          "border-color: %4; }"
-          "#IndustrialEditor QPushButton:checked { background: %4; color: %1; }"
-          "#IndustrialEditor QPushButton:disabled, #IndustrialEditor "
-          "QToolButton:disabled { color: %5; background: transparent; "
-          "border-color: %3; }"
+          "%6"
           "#IndustrialEditor QScrollArea { border: none; background: "
           "transparent; }"
           "#IndustrialEditor QScrollBar:vertical { width: 8px; background: "
@@ -70,7 +94,8 @@ inline void style_editor(QWidget *host, const Theme &theme)
                theme.field.name(),
                theme.field_border.name(),
                theme.accent.name(),
-               theme.ink_dim.name()));
+               theme.ink_dim.name(),
+               buttons));
   if (host->layout()) host->layout()->setSpacing(8);
   for (auto *child : host->findChildren<QWidget *>())
   {
@@ -91,7 +116,7 @@ inline void style_editor(QWidget *host, const Theme &theme)
   {
     if (button->property("preset_name").isValid()) continue;
     button->setFont(ui_font(12));
-    button->setFixedHeight(28);
+    button->setFixedHeight(theme.metrics.button_height);
     button->setCursor(Qt::PointingHandCursor);
   }
 }

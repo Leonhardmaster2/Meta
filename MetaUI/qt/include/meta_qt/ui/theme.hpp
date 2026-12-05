@@ -65,7 +65,8 @@ struct Metrics
   int value_field_height = 24;
   int value_field_padding = 4; ///< between the value and the field's right edge
 
-  // --- rail and thumb
+  // --- rail and thumb. No industrial row draws these any more: the range row
+  // is a slider row now. Kept so a host that sets them still builds.
   int rail_height = 6;
   int rail_radius = 3;
   int thumb_width = 10;
@@ -73,8 +74,8 @@ struct Metrics
 
   // --- slider rows. The rail is the whole row: a rounded field as tall as a
   // control, with the label and the value inside it. The level is a faint tint
-  // up to the value and a short mark where it ends. rail_height and the thumb
-  // above are the range bar's.
+  // up to the value and a short mark where it ends. A range row is the same
+  // field, tinted between its two ends, with a mark at each.
   int   slider_height = 28;
   int   slider_radius = 8;
   int   slider_label_inset = 12; ///< label from the left end of the field
@@ -104,6 +105,9 @@ struct Metrics
   int section_card_gap = 10;    ///< vertical gap between consecutive cards
   int section_card_radius = 10;
   int row_bar_height = 30; ///< the bar a value row is drawn inside
+
+  // --- plain buttons in an editor row (a range's Full, Center, [0, 1])
+  int button_height = 24;
 
   // --- shared
   int radius = 4;
@@ -281,6 +285,16 @@ struct Theme
   qreal slider_field_hover = 0.25;  ///< field towards field_hover
   qreal slider_border_hover = 0.55; ///< border towards field_border_hover
   qreal slider_border_drag = 0.35;  ///< border towards the accent
+
+  // --- range rows: a histogram, if the host gives one, faint in the field
+  qreal histogram_alpha = 0.08;          ///< ink, outside the range
+  qreal histogram_alpha_selected = 0.22; ///< accent, inside the range
+
+  // --- plain buttons in an editor row: plates of ink over the card, no
+  // outline. Mixes of section_surface towards ink_primary.
+  qreal button_plate = 0.06;
+  qreal button_plate_hover = 0.11; ///< also a checked button
+  qreal button_plate_press = 0.035;
 
   // --- switches and the group switch, under the pointer
   qreal switch_knob_hover = 0.25;        ///< off knob towards ink_primary

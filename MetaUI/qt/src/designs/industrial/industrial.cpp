@@ -3,6 +3,8 @@
    this software. */
 #include "meta_qt/designs/industrial/industrial.hpp"
 
+#include <any>
+
 #include "meta_qt/designs/industrial/check_row.hpp"
 #include "meta_qt/designs/industrial/editor_style.hpp"
 #include "meta_qt/widgets/range_bar.hpp"
@@ -124,7 +126,26 @@ void register_design()
       range->set_theme(ctx.theme
                            ? *ctx.theme
                            : DesignRegistry::instance().theme(kDesignName));
-      range->setFixedHeight(60);
+
+      // The range row is a slider row: its label goes inside the field, so
+      // the one stock puts on a line above it is not shown.
+      auto *vec = dynamic_cast<Attribute<glm::vec2> *>(&attr);
+      if (!vec) continue;
+
+      const QString label = QString::fromStdString(meta::common::label(*vec));
+      range->set_label(label);
+      range->set_category(meta::common::category(*vec));
+      for (auto *above :
+           widget->findChildren<QLabel *>(Qt::FindDirectChildrenOnly))
+        if (above->text().compare(label, Qt::CaseInsensitive) == 0)
+          above->hide();
+
+      if (ctx.default_value)
+      {
+        const std::any def = ctx.default_value(vec->name());
+        if (const auto *v = std::any_cast<glm::vec2>(&def))
+          range->set_default_value(*v);
+      }
     }
     return widget;
   };

@@ -3,6 +3,7 @@
    this software. */
 #pragma once
 #include <limits>
+#include <vector>
 
 #include <QPainterPath>
 #include <QRect>
@@ -78,6 +79,39 @@ void paint_slider_row(QPainter             &painter,
                       const SliderGeometry &geometry,
                       const SliderVisual   &visual,
                       int                   height);
+
+/// One end of a range row: where its level mark is and how awake it is.
+struct RangeMark
+{
+  qreal edge = 0.0;  ///< from the rail's left, as SliderGeometry::fill_w
+  qreal hover = 0.0; ///< the pointer would grab this end, eased 0..1
+  qreal drag = 0.0;  ///< this end is being dragged, eased 0..1
+};
+
+/// A bar of a range row's histogram, in the rail's coordinates.
+struct HistogramBin
+{
+  qreal left = 0.0;       ///< from the rail's left
+  qreal right = 0.0;      ///< from the rail's left
+  qreal height = 0.0;     ///< 0..1 of the room in the field
+  bool  selected = false; ///< inside the range
+};
+
+/** @brief Paint a range row: a slider row whose tint spans [low, high].
+ *
+ * The same field, border, label and level marks as paint_slider_row(), with
+ * a mark at each end. `geometry` gives the rail and the label (its own fill
+ * is ignored), `visual` the row's hover and drag. The histogram, if any, is
+ * drawn faintly over the tint and under the marks. The value is the caller's
+ * to draw, like a slider's value field.
+ */
+void paint_range_row(QPainter                        &painter,
+                     const Theme                     &theme,
+                     const SliderGeometry            &geometry,
+                     const SliderVisual              &visual,
+                     const RangeMark                 &low,
+                     const RangeMark                 &high,
+                     const std::vector<HistogramBin> &histogram);
 
 /** @brief The part of the row that belongs to the value: its digits, and the
  * gap that keeps the label off them, over the rail's full height.
